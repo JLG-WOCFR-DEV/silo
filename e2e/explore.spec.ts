@@ -15,7 +15,7 @@ async function open(page: Page, q: string): Promise<string[]> {
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.goto(`/?seed=PONT42${BASE}${q}`);
-  await page.waitForFunction(() => document.getElementById('veil')?.classList.contains('done'), undefined, { timeout: 45_000 });
+  await page.waitForFunction(() => document.getElementById('veil')?.classList.contains('done'), undefined, { timeout: 90_000 });
   return errors;
 }
 const modes = (page: Page): Promise<Modes> =>

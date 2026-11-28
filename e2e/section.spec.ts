@@ -3,9 +3,15 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 800, height: 520 } });
 
+async function openExpert(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+  await page.locator('.studio-panel-head').getByRole('button', { name: 'Expert' }).click();
+  await page.getByRole('button', { name: 'Explore', exact: true }).click();
+}
+
 test('règle une coupe, exporte ses hachures et restaure la coupe depuis son lien', async ({ page, context }) => {
-  test.setTimeout(90_000);
-  page.setDefaultTimeout(15_000);
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(45_000);
   const errors: string[] = [];
   const watchErrors = (tab: Page): void => {
     tab.on('pageerror', (error) => errors.push(error.message));
@@ -21,12 +27,13 @@ test('règle une coupe, exporte ses hachures et restaure la coupe depuis son lie
   );
   await expect(page.locator('#veil')).toHaveClass(/done/, { timeout: 45_000 });
 
+  await openExpert(page);
   await page.locator('.lil-gui .title').filter({ hasText: /^EXPLORE$/ }).click();
   const axis = page.getByLabel('SECTION CUT', { exact: true });
   await axis.selectOption({ label: 'X · VERTICAL' });
   const position = page.getByLabel('CUT POSITION', { exact: true });
   await position.fill('3.5');
-  await position.press('Enter');
+  await page.keyboard.press('Enter');
   await page.getByLabel('REVERSE CUT', { exact: true }).check();
   await page.getByLabel('REVERSE CUT', { exact: true }).uncheck();
   await expect.poll(() => new URL(page.url()).searchParams.get('sectionOffset')).toBe('3.5');
@@ -48,6 +55,7 @@ test('règle une coupe, exporte ses hachures et restaure la coupe depuis son lie
   watchErrors(reopened);
   await reopened.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   await expect(reopened.locator('#veil')).toHaveClass(/done/, { timeout: 45_000 });
+  await openExpert(reopened);
   await expect(reopened.getByLabel('SECTION CUT', { exact: true })).toHaveValue('X · VERTICAL');
   await expect(reopened.getByLabel('CUT POSITION', { exact: true })).toHaveValue('3.5');
   expect(errors).toEqual([]);

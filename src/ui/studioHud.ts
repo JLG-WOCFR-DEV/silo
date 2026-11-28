@@ -1,0 +1,429 @@
+/** Dock Studio principal. Le pupitre lil-gui reste disponible derrière le mode Expert. */
+import type { AppState } from '../core/state';
+import { randomSeedString } from '../core/rng';
+import { PALETTES } from '../render/palettes';
+import type { PaletteId, StyleMode, TopologyMode } from '../types';
+import type { ViewPreset } from '../render/sceneSetup';
+import type { GUIHandlers } from './controls';
+import { SCENES } from './gallery';
+import { applyIntentPatch, setupCommandPalette } from './commandPalette';
+import type { IntentResult, StudioCommand } from './commandPalette';
+import { getQuery } from './host';
+
+type TabId = 'explore' | 'compose' | 'time' | 'camera' | 'draws';
+
+interface StudioHudOptions {
+  capture(): string;
+}
+
+interface StudioCopy {
+  tabs: Record<TabId, string>;
+  expert: string;
+  commands: string;
+  topology: string;
+  palette: string;
+  moods: string;
+  sky: string;
+  year: string;
+  camera: string;
+  variants: string;
+  compare: string;
+  closeCompare: string;
+  newDraw: string;
+  derive: string;
+  current: string;
+  previous: string;
+  next: string;
+  present: string;
+  exports: string;
+  fit: string;
+  reset: string;
+  timeline: string;
+}
+
+const COPY: Record<'fr' | 'en', StudioCopy> = {
+  fr: {
+    tabs: { explore: 'Explorer', compose: 'Composer', time: 'Temps', camera: 'Caméra', draws: 'Tirages' },
+    expert: 'Expert', commands: 'Commandes', topology: 'Topologies', palette: 'Palettes', moods: 'Ambiances',
+    sky: 'Lumière', year: 'Chronologie', camera: 'Points de vue', variants: 'Variantes', compare: 'Comparer A/B',
+    closeCompare: 'Fermer la comparaison', newDraw: 'Nouvelle ville', derive: 'Dériver', current: 'Variante',
+    previous: 'Précédente', next: 'Suivante', present: 'Ville complète', exports: 'Sorties', fit: 'Cadrer',
+    reset: 'Réinitialiser', timeline: 'Défiler 1850–2150'
+  },
+  en: {
+    tabs: { explore: 'Explore', compose: 'Compose', time: 'Time', camera: 'Camera', draws: 'Draws' },
+    expert: 'Expert', commands: 'Commands', topology: 'Topologies', palette: 'Palettes', moods: 'Moods',
+    sky: 'Light', year: 'Timeline', camera: 'Viewpoints', variants: 'Variants', compare: 'Compare A/B',
+    closeCompare: 'Close comparison', newDraw: 'New city', derive: 'Derive', current: 'Variant',
+    previous: 'Previous', next: 'Next', present: 'Complete city', exports: 'Outputs', fit: 'Fit',
+    reset: 'Reset', timeline: 'Sweep 1850–2150'
+  }
+};
+
+const TOPOLOGY_LABELS: Record<'fr' | 'en', Record<TopologyMode, string>> = {
+  fr: { grid: 'Trame', radial: 'Citadelle', arcology: 'Arcologie', archipelago: 'Archipel' },
+  en: { grid: 'Grid', radial: 'Citadel', arcology: 'Arcology', archipelago: 'Archipelago' }
+};
+
+const LOOK_LABELS = {
+  fr: { none: 'Brut', tyrell: 'Tyrell', ink: 'Encre', silo: 'Silo', industry: 'Industrie' },
+  en: { none: 'Raw', tyrell: 'Tyrell', ink: 'Ink', silo: 'Silo', industry: 'Industry' }
+} as const;
+
+const STYLE_IDS: StyleMode[] = [
+  'auto', 'tower', 'ziggurat', 'dome', 'lattice', 'hyperboloid', 'temple', 'arch', 'unite',
+  'shell', 'vault', 'tensile', 'bigroof', 'plugin'
+];
+
+const VIEWS: ViewPreset[] = ['iso-se', 'iso-sw', 'iso-nw', 'iso-ne', 'top', 'horizon'];
+const VIEW_LABELS: Record<'fr' | 'en', Record<ViewPreset, string>> = {
+  fr: { 'iso-se': 'Iso SE', 'iso-sw': 'Iso SO', 'iso-nw': 'Iso NO', 'iso-ne': 'Iso NE', top: 'Plan', horizon: 'Horizon' },
+  en: { 'iso-se': 'Iso SE', 'iso-sw': 'Iso SW', 'iso-nw': 'Iso NW', 'iso-ne': 'Iso NE', top: 'Plan', horizon: 'Horizon' }
+};
+
+let hudAbort: AbortController | null = null;
+let currentRefresh = (): void => undefined;
+
+export const studioHudBridge = {
+  refresh(): void {
+    currentRefresh();
+  }
+};
+
+function button(label: string, attrs = ''): string {
+  return `<button type="button" ${attrs}><span>${label}</span></button>`;
+}
+
+export function setupStudioHud(
+  root: HTMLElement,
+  commandRoot: HTMLElement,
+  compareRoot: HTMLElement,
+  state: AppState,
+  h: GUIHandlers,
+  options: StudioHudOptions
+): void {
+  hudAbort?.abort();
+  hudAbort = new AbortController();
+  const signal = hudAbort.signal;
+  const lang = state.lang;
+  const copy = COPY[lang];
+  let tab: TabId | null = null;
+
+  if (new URLSearchParams(getQuery()).has('debug')) document.body.classList.add('expert');
+
+  const applySimple = (fn: () => void): void => {
+    fn();
+    render();
+  };
+
+  const setTopology = (value: TopologyMode): void => applySimple(() => {
+    if (state.topology === value) return;
+    state.topology = value;
+    h.regenerate();
+  });
+  const setPalette = (value: PaletteId): void => applySimple(() => {
+    state.palette = value;
+    state.look = 'none';
+    h.paletteChanged();
+  });
+  const setLook = (value: AppState['look']): void => applySimple(() => {
+    state.look = value;
+    h.lookChanged();
+  });
+  const setView = (value: ViewPreset): void => applySimple(() => h.presetChanged(value));
+  const setVariant = (value: number): void => applySimple(() => {
+    const next = Math.max(0, Math.min(999, value));
+    if (next === state.variant) return;
+    state.variant = next;
+    h.regenerate();
+  });
+
+  const closeComparison = (): void => {
+    compareRoot.classList.remove('open');
+    compareRoot.setAttribute('aria-hidden', 'true');
+    const image = compareRoot.querySelector<HTMLImageElement>('img');
+    if (image) image.removeAttribute('src');
+  };
+
+  const compare = (): void => {
+    closeComparison();
+    const variantA = state.variant;
+    const variantB = (variantA + 1) % 1000;
+    const imageUrl = options.capture();
+    compareRoot.innerHTML = `
+      <div class="compare-live" aria-hidden="true"></div>
+      <div class="compare-line" aria-hidden="true"><i></i></div>
+      <div class="compare-label compare-a">A · ${variantA}</div>
+      <div class="compare-label compare-b">B · ${variantB}</div>
+      <label class="compare-control">
+        <span>${copy.compare}</span>
+        <input type="range" min="0" max="100" value="50" aria-label="${copy.compare}" />
+      </label>
+      <button type="button" class="compare-close" aria-label="${copy.closeCompare}">×</button>`;
+    const image = document.createElement('img');
+    image.alt = lang === 'fr' ? `Variante A · ${variantA}` : `Variant A · ${variantA}`;
+    image.src = imageUrl;
+    compareRoot.querySelector('.compare-live')?.after(image);
+    const slider = compareRoot.querySelector<HTMLInputElement>('input');
+    const line = compareRoot.querySelector<HTMLElement>('.compare-line');
+    if (!slider || !line) return;
+    const update = (): void => {
+      const value = Number(slider.value);
+      image.style.clipPath = `inset(0 ${100 - value}% 0 0)`;
+      line.style.left = `${value}%`;
+    };
+    slider.addEventListener('input', update, { signal });
+    compareRoot.querySelector('.compare-close')?.addEventListener('click', closeComparison, { signal });
+    update();
+    compareRoot.classList.add('open');
+    compareRoot.setAttribute('aria-hidden', 'false');
+    setVariant(variantB);
+  };
+
+  const toggleExpert = (): void => {
+    document.body.classList.toggle('expert');
+    render();
+  };
+
+  const commands: StudioCommand[] = [
+    { id: 'new-city', label: copy.newDraw, group: copy.tabs.draws, keywords: 'new seed nouvelle graine', run: () => {
+      state.seed = randomSeedString(); state.variant = 0; state.edits = ''; h.regenerate();
+    } },
+    { id: 'derive', label: copy.derive, group: copy.tabs.draws, keywords: 'variant variante', run: () => setVariant((state.variant + 1) % 1000) },
+    { id: 'compare', label: copy.compare, group: copy.tabs.draws, keywords: 'curtain rideau before after', run: compare },
+    { id: 'fit', label: copy.fit, group: copy.tabs.camera, keywords: 'frame cadrer', run: h.fit },
+    { id: 'reset-view', label: copy.reset, group: copy.tabs.camera, keywords: 'camera caméra', run: h.resetView },
+    { id: 'timeline', label: copy.timeline, group: copy.tabs.time, keywords: 'era chronologie history', run: () => h.eraSweep(false) },
+    { id: 'rain', label: lang === 'fr' ? 'Activer / couper la pluie' : 'Toggle rain', group: copy.tabs.time, keywords: 'rain pluie', run: () => {
+      state.rain = !state.rain; h.rainChanged(state.rain); render();
+    } },
+    { id: 'atlas', label: lang === 'fr' ? 'Ouvrir l’Atlas' : 'Open Atlas', group: copy.tabs.draws, keywords: 'gallery galerie', run: h.atlasToggle },
+    { id: 'save-atlas', label: lang === 'fr' ? 'Enregistrer dans l’Atlas' : 'Save to Atlas', group: copy.tabs.draws, run: () => { h.atlasSave(); } },
+    { id: 'png', label: 'PNG', group: copy.exports, keywords: 'export image', run: h.savePNG },
+    { id: 'svg', label: 'SVG', group: copy.exports, keywords: 'export vectoriel vector', run: () => { void h.exportSvg(); } },
+    { id: 'glb', label: 'GLB', group: copy.exports, keywords: 'export 3d', run: () => { void h.export3d('glb'); } },
+    { id: 'stl', label: 'STL', group: copy.exports, keywords: 'export 3d print', run: () => { void h.export3d('stl'); } },
+    { id: 'expert', label: `${copy.expert} · lil-gui`, group: 'Studio', keywords: 'advanced avance pupitre', run: toggleExpert },
+    ...Object.keys(TOPOLOGY_LABELS[lang]).map((value) => ({
+      id: `topology-${value}`, label: TOPOLOGY_LABELS[lang][value as TopologyMode], group: copy.topology,
+      keywords: `topology topologie ${value}`, run: () => setTopology(value as TopologyMode)
+    })),
+    ...(Object.keys(PALETTES) as PaletteId[]).map((value) => ({
+      id: `palette-${value}`, label: PALETTES[value].name, group: copy.palette,
+      keywords: `palette color couleur ${value}`, run: () => setPalette(value)
+    })),
+    ...Object.entries(LOOK_LABELS[lang]).map(([value, label]) => ({
+      id: `look-${value}`, label, group: copy.moods, keywords: `look ambiance mood ${value}`,
+      run: () => setLook(value as AppState['look'])
+    })),
+    ...STYLE_IDS.map((value) => ({
+      id: `style-${value}`, label: value, group: lang === 'fr' ? 'Styles' : 'Styles',
+      keywords: `architecture ${value}`, run: () => { state.style = value; h.regenerate(); }
+    })),
+    ...SCENES.map((scene) => ({
+      id: `scene-${scene.id}`, label: scene.id, group: lang === 'fr' ? 'Scènes' : 'Scenes',
+      keywords: `scene scène ${scene.look} ${scene.topology ?? ''}`, run: () => h.sceneChanged(scene.id)
+    })),
+    ...VIEWS.map((view) => ({
+      id: `view-${view}`, label: VIEW_LABELS[lang][view], group: copy.camera,
+      keywords: `camera caméra view vue ${view}`, run: () => setView(view)
+    }))
+  ];
+
+  const palette = setupCommandPalette(commandRoot, {
+    lang,
+    commands,
+    applyIntent(result: IntentResult): void {
+      const requestedLook = result.patch.look;
+      if (requestedLook !== undefined) {
+        state.look = requestedLook;
+        h.lookChanged();
+      }
+      if (!applyIntentPatch(state, result)) return;
+      if (result.patch.look) {
+        h.lookChanged();
+        return;
+      }
+      if (result.needsRegeneration) h.regenerate();
+      else {
+        if (result.patch.palette) h.paletteChanged();
+        if (result.patch.sky || result.patch.hour !== undefined) h.skyChanged();
+        if (result.patch.rain !== undefined) h.rainChanged(state.rain);
+        if (result.patch.print) h.printChanged();
+        if (result.patch.wireframe) h.wireframeChanged();
+        if (result.patch.neon !== undefined) h.neonChanged(state.neon);
+        if (result.patch.paper !== undefined) h.paperChanged(state.paper);
+      }
+      render();
+    }
+  });
+
+  const renderExplore = (): string => `
+    <h2>${copy.topology}</h2>
+    <div class="studio-thumbs topology-thumbs">
+      ${(Object.keys(TOPOLOGY_LABELS[lang]) as TopologyMode[]).map((value) => `
+        <button type="button" class="studio-thumb topology-thumb topology-${value} ${state.topology === value ? 'selected' : ''}"
+          data-topology="${value}" aria-pressed="${state.topology === value}">
+          <i aria-hidden="true"></i><span>${TOPOLOGY_LABELS[lang][value]}</span>
+        </button>`).join('')}
+    </div>
+    <div class="studio-actions">
+      ${button(lang === 'fr' ? 'Marche' : 'Walk', 'data-action="walk"')}
+      ${button(lang === 'fr' ? 'Sculpter' : 'Sculpt', 'data-action="sculpt"')}
+      ${button(lang === 'fr' ? 'Atlas' : 'Atlas', 'data-action="atlas"')}
+    </div>`;
+
+  const renderCompose = (): string => `
+    <h2>${copy.palette}</h2>
+    <div class="studio-thumbs palette-thumbs">
+      ${(Object.keys(PALETTES) as PaletteId[]).map((value) => {
+        const p = PALETTES[value];
+        return `<button type="button" class="studio-thumb palette-thumb ${state.palette === value ? 'selected' : ''}"
+          style="--swatch-a:${p.ground};--swatch-b:${p.primary};--swatch-c:${p.accent};--swatch-d:${p.water}"
+          data-palette="${value}" aria-pressed="${state.palette === value}">
+          <i aria-hidden="true"><b></b><b></b><b></b><b></b></i><span>${p.name.replace(/^(RDS|CHEROKEE|CLIMATRON) /, '')}</span>
+        </button>`;
+      }).join('')}
+    </div>
+    <h2>${copy.moods}</h2>
+    <div class="studio-thumbs look-thumbs">
+      ${Object.entries(LOOK_LABELS[lang]).map(([value, label]) => `
+        <button type="button" class="studio-thumb look-thumb look-${value} ${state.look === value ? 'selected' : ''}"
+          data-look="${value}" aria-pressed="${state.look === value}">
+          <i aria-hidden="true"></i><span>${label}</span>
+        </button>`).join('')}
+    </div>`;
+
+  const renderTime = (): string => `
+    <h2>${copy.sky}</h2>
+    <div class="studio-segments">
+      ${button(lang === 'fr' ? 'Jour' : 'Day', `data-sky="day" aria-pressed="${state.sky === 'day'}"`)}
+      ${button(lang === 'fr' ? 'Nuit' : 'Night', `data-sky="night" aria-pressed="${state.sky === 'night'}"`)}
+      ${button(lang === 'fr' ? 'Cycle' : 'Cycle', `data-sky="cycle" aria-pressed="${state.sky === 'cycle'}"`)}
+      ${button(lang === 'fr' ? 'Pluie' : 'Rain', `data-action="rain" aria-pressed="${state.rain}"`)}
+    </div>
+    <h2>${copy.year}</h2>
+    <div class="studio-range">
+      <button type="button" data-era="0" aria-pressed="${state.era === 0}">${copy.present}</button>
+      <label><span>${state.era > 0 ? state.era : 2025}</span><input type="range" min="1850" max="2150" step="1" value="${state.era > 0 ? state.era : 2025}" /></label>
+      <button type="button" data-action="era-sweep">${copy.timeline}</button>
+    </div>`;
+
+  const renderCamera = (): string => `
+    <h2>${copy.camera}</h2>
+    <div class="camera-grid">
+      ${VIEWS.map((view) => button(VIEW_LABELS[lang][view], `data-view="${view}"`)).join('')}
+    </div>
+    <div class="studio-actions">
+      ${button(copy.fit, 'data-action="fit"')}
+      ${button(copy.reset, 'data-action="reset"')}
+      ${button(lang === 'fr' ? 'Tour cinéma' : 'Cinema tour', 'data-action="cinema"')}
+    </div>`;
+
+  const renderDraws = (): string => `
+    <h2>${copy.variants}</h2>
+    <div class="variant-row">
+      <button type="button" data-variant="${Math.max(0, state.variant - 1)}" aria-label="${copy.previous}">←</button>
+      <output><small>${copy.current}</small><strong>${state.variant}</strong></output>
+      <button type="button" data-variant="${(state.variant + 1) % 1000}" aria-label="${copy.next}">→</button>
+    </div>
+    <div class="studio-actions">
+      ${button(copy.newDraw, 'data-action="new"')}
+      ${button(copy.derive, 'data-action="derive"')}
+      ${button(copy.compare, 'data-action="compare" class="primary"')}
+    </div>
+    <h2>${copy.exports}</h2>
+    <div class="studio-segments">
+      ${button('PNG', 'data-action="png"')}${button('SVG', 'data-action="svg"')}
+      ${button('GLB', 'data-action="glb"')}${button('STL', 'data-action="stl"')}
+    </div>`;
+
+  const panels: Record<TabId, () => string> = {
+    explore: renderExplore, compose: renderCompose, time: renderTime, camera: renderCamera, draws: renderDraws
+  };
+
+  function render(): void {
+    root.innerHTML = `
+      ${tab ? `<section class="studio-panel" id="studio-panel" aria-label="${copy.tabs[tab]}">
+        <div class="studio-panel-head">
+          <span>${copy.tabs[tab]}</span>
+          <button type="button" data-action="expert" aria-pressed="${document.body.classList.contains('expert')}">${copy.expert}</button>
+        </div>
+        <div class="studio-panel-body">${panels[tab]()}</div>
+      </section>` : ''}
+      <nav class="studio-dock" aria-label="Studio">
+        ${(Object.keys(copy.tabs) as TabId[]).map((value) => `
+          <button type="button" data-tab="${value}" aria-controls="studio-panel" aria-pressed="${tab === value}">
+            <i aria-hidden="true"></i><span>${copy.tabs[value]}</span>
+          </button>`).join('')}
+        <button type="button" class="command-trigger" data-action="commands" aria-label="${copy.commands}"><span>⌘K</span></button>
+      </nav>`;
+  }
+
+  root.addEventListener('click', (event) => {
+    const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+    if (!target) return;
+    const nextTab = target.dataset.tab as TabId | undefined;
+    if (nextTab) { tab = tab === nextTab ? null : nextTab; render(); return; }
+    if (target.dataset.topology) { setTopology(target.dataset.topology as TopologyMode); return; }
+    if (target.dataset.palette) { setPalette(target.dataset.palette as PaletteId); return; }
+    if (target.dataset.sky) {
+      state.sky = target.dataset.sky as AppState['sky'];
+      h.skyChanged();
+      render();
+      return;
+    }
+    if (target.dataset.look) { setLook(target.dataset.look as AppState['look']); return; }
+    if (target.dataset.sky) {
+      state.sky = target.dataset.sky as AppState['sky']; h.skyChanged(); render(); return;
+    }
+    if (target.dataset.view) { setView(target.dataset.view as ViewPreset); return; }
+    if (target.dataset.variant) { setVariant(Number(target.dataset.variant)); return; }
+    if (target.dataset.era === '0') { state.era = 0; h.eraChanged(true); render(); return; }
+    switch (target.dataset.action) {
+      case 'commands': palette.open(); break;
+      case 'expert': toggleExpert(); break;
+      case 'walk': h.walkChanged(true); break;
+      case 'sculpt': h.sculptChanged(true); break;
+      case 'atlas': h.atlasToggle(); break;
+      case 'rain': state.rain = !state.rain; h.rainChanged(state.rain); render(); break;
+      case 'era-sweep': h.eraSweep(false); break;
+      case 'fit': h.fit(); break;
+      case 'reset': h.resetView(); break;
+      case 'cinema': h.cinemaChanged(true); break;
+      case 'new': state.seed = randomSeedString(); state.variant = 0; state.edits = ''; h.regenerate(); break;
+      case 'derive': setVariant((state.variant + 1) % 1000); break;
+      case 'compare': compare(); break;
+      case 'png': h.savePNG(); break;
+      case 'svg': void h.exportSvg(); break;
+      case 'glb': void h.export3d('glb'); break;
+      case 'stl': void h.export3d('stl'); break;
+    }
+  }, { signal });
+
+  root.addEventListener('input', (event) => {
+    const range = event.target as HTMLInputElement;
+    if (range.type !== 'range') return;
+    state.era = Number(range.value);
+    h.eraChanged(false);
+    const output = range.previousElementSibling;
+    if (output) output.textContent = range.value;
+  }, { signal });
+  root.addEventListener('change', (event) => {
+    const range = event.target as HTMLInputElement;
+    if (range.type === 'range') h.eraChanged(true);
+  }, { signal });
+
+  window.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      palette.open();
+    } else if (event.key === 'Escape' && compareRoot.classList.contains('open')) {
+      event.preventDefault();
+      closeComparison();
+    }
+  }, { signal });
+
+  currentRefresh = render;
+  render();
+}

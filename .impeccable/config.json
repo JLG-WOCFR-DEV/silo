@@ -1,0 +1,71 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-28T17:29:46.317Z",
+        "reason": "Legacy SILO diagnostic chrome uses the established signal accent; Phase 5 Studio text and controls use stronger neutral contrast."
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-28T17:29:46.336Z",
+        "reason": "Legacy dense monospace HUD uses intentional 9–11px diagnostic labels; Phase 5 primary Studio controls use 12–16px text."
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-28T17:33:11.641Z",
+        "reason": "Legacy SILO diagnostic HUD uses inherited 8–10px mono labels; Phase 5 Studio functional text is now 11px minimum on mobile and 12–16px elsewhere."
+      },
+      {
+        "rule": "wide-tracking",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-28T17:33:18.852Z",
+        "reason": "Inherited short uppercase shortcut and surveillance labels are compact instrument annotations, not body copy."
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-28T17:33:18.875Z",
+        "reason": "The #eae8e4 paper surface is the established SILO print and ink system from phases 1–4, not a new generic palette choice."
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-28T17:33:18.900Z",
+        "reason": "The dot appears only while surveillance mode is actively changing the camera, so its live-status pulse is truthful."
+      },
+      {
+        "rule": "repeating-stripes-gradient",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-28T17:33:18.922Z",
+        "reason": "The stripes depict domain-specific ink, blueprint, and topology thumbnails in SILO's architectural drawing surface."
+      }
+    ]
+  }
+}

@@ -25,6 +25,7 @@ import { updateTrain } from './world/rail';
 import { updateCranes } from './world/harbor';
 import { buildSiloShell } from './world/siloShell';
 import { setupGUI } from './ui/controls';
+import type { GUIHandlers } from './ui/controls';
 import { savePNG } from './ui/exportPng';
 import { applyBootState, shareLink, syncUrl } from './ui/url';
 import { getQuery, onExternalQuery, setQuery } from './ui/host';
@@ -67,9 +68,13 @@ import { civicFromState } from './core/civic';
 import { WaterMirror } from './render/waterMirror';
 import { SectionCut } from './render/sectionCut';
 import type { ViewPreset } from './render/sceneSetup';
+import { setupStudioHud, studioHudBridge } from './ui/studioHud';
 
 const app = document.getElementById('app') as HTMLElement;
 const guiRoot = document.getElementById('gui-root') as HTMLElement;
+const studioRoot = document.getElementById('studio-root') as HTMLElement;
+const commandRoot = document.getElementById('command-palette') as HTMLElement;
+const compareRoot = document.getElementById('variant-compare') as HTMLElement;
 const veil = document.getElementById('veil') as HTMLElement;
 const veilLabel = veil.querySelector('span') as HTMLElement;
 const fpsEl = document.getElementById('fps') as HTMLElement;
@@ -409,6 +414,9 @@ function stepStorm(dt: number): void {
 
 /** Reconstruit la ville (file d'attente si un dessin est déjà en cours). */
 function regenerate(): void {
+  // L'intention est partageable immédiatement, même si une reconstruction lourde est déjà en file.
+  syncUrl(state);
+  studioHudBridge.refresh();
   if (building) {
     pendingRegen = true;
     return;
@@ -487,6 +495,7 @@ function regenerate(): void {
     refreshFrame();
     syncUrl(state);
     renderSculptBar();
+    studioHudBridge.refresh();
 
     if (pendingSelectKey && current) {
       const targetKey = pendingSelectKey;
@@ -551,6 +560,7 @@ function refreshFrame(): void {
   waterMirror.setNight(sky.nightMix, state.section !== 'off' || state.wireframe === 'ink' || state.lighting !== 'studio');
   drawMinimap();
   syncUrl(state);
+  studioHudBridge.refresh();
 }
 
 /** Pousse densité / étendue / hauteur des nuages vers le shader. */
@@ -1170,7 +1180,7 @@ function openLink(query: string): void {
 onExternalQuery(openLink);
 
 function bindGUI(): void {
-  setupGUI(guiRoot, state, {
+  const handlers: GUIHandlers = {
     regenerate,
     paletteChanged: () => {
       applyPalette();
@@ -1386,6 +1396,10 @@ function bindGUI(): void {
       syncUrl(state);
       setTimeout(() => bindGUI(), 0);
     }
+  };
+  setupGUI(guiRoot, state, handlers);
+  setupStudioHud(studioRoot, commandRoot, compareRoot, state, handlers, {
+    capture: () => sceneKit.renderer.domElement.toDataURL('image/png')
   });
 }
 

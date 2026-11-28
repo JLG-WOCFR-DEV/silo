@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#12141c" />
+  <title>SILO</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="./favicon.ico" sizes="32x32" />
+  <style>
+    :root {
+      --paper: #eae8e4;
+      --ink: #1a1a1c;
+      --accent: #ff4300;
+    }
+    body.night {
+      --paper: #141416;
+      --ink: #e6e3dc;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: var(--paper); }
+    body {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--ink);
+      -webkit-user-select: none; user-select: none;
+    }
+    #app { position: fixed; inset: 0; }
+    #app canvas { display: block; }
+
+    .gui-wrap {
+      position: fixed; top: 12px; right: 12px; z-index: 20; width: 280px;
+      max-height: calc(100vh - 24px); overflow-y: auto; overscroll-behavior: contain;
+    }
+    .gui-wrap::-webkit-scrollbar { width: 6px; }
+    .gui-wrap::-webkit-scrollbar-thumb { background: rgba(128,128,128,.35); border-radius: 99px; }
+
+    .lil-gui {
+      --background-color: color-mix(in srgb, var(--paper) 86%, transparent);
+      --widget-color: color-mix(in srgb, var(--ink) 8%, transparent);
+      --focus-color: var(--accent);
+      --hover-color: color-mix(in srgb, var(--ink) 12%, transparent);
+      --font-family: ui-sans-serif, system-ui, sans-serif;
+      --font-size: 11px;
+      --text-color: var(--ink);
+      --title-background-color: color-mix(in srgb, var(--ink) 6%, transparent);
+      --title-text-color: var(--ink);
+      --widget-height: 22px;
+      --name-width: 46%;
+      --padding: 6px;
+      --spacing: 3px;
+      --widget-padding: 0 8px;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-radius: 16px;
+      border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+      box-shadow: 0 18px 48px color-mix(in srgb, var(--ink) 16%, transparent);
+      overflow: hidden;
+    }
+    .lil-gui .title {
+      letter-spacing: 0.16em;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .lil-gui.lil-gui .children .lil-gui {
+      border: 0;
+      box-shadow: none;
+      border-radius: 0;
+      background: transparent;
+    }
+    .lil-gui .controller.boolean .widget {
+      display: flex;
+      justify-content: flex-end;
+      background: transparent !important;
+      box-shadow: none !important;
+    }
+    .lil-gui .controller.boolean input[type='checkbox'] {
+      -webkit-appearance: none !important;
+      appearance: none !important;
+      width: 34px !important;
+      height: 18px !important;
+      min-width: 34px;
+      margin: 2px 0 !important;
+      padding: 0 !important;
+      border: 0 !important;
+      outline: 0 !important;
+      box-shadow: none !important;
+      background-image: none !important;
+      background-color: color-mix(in srgb, var(--ink) 22%, transparent) !important;
+      border-radius: 999px !important;
+      position: relative;
+      cursor: pointer;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .lil-gui .controller.boolean input[type='checkbox']::before,
+    .lil-gui .controller.boolean input[type='checkbox']::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
+      transition: transform .16s ease;
+      pointer-events: none;
+    }
+    .lil-gui .controller.boolean input[type='checkbox']:checked {
+      background-color: var(--accent) !important;
+      background-image: none !important;
+    }
+    .lil-gui .controller.boolean input[type='checkbox']:checked::before,
+    .lil-gui .controller.boolean input[type='checkbox']:checked::after {
+      transform: translateX(16px);
+      background: #fff;
+      box-shadow: none;
+    }
+    body.night .lil-gui .controller.boolean input[type='checkbox']::before,
+    body.night .lil-gui .controller.boolean input[type='checkbox']::after {
+      background: #ece9e4;
+    }
+    .lil-gui .controller.function .widget {
+      background: transparent !important;
+    }
+    .lil-gui .controller.function .widget button {
+      border-radius: 8px;
+      letter-spacing: 0.08em;
+      background: color-mix(in srgb, var(--ink) 10%, transparent) !important;
+      color: var(--ink) !important;
+    }
+
+    .veil {
+      position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+      background: var(--paper); transition: opacity .25s ease; letter-spacing: 0.4em; font-size: 11px;
+      color: var(--ink);
+    }
+    .veil.done { opacity: 0; pointer-events: none; }
+    .veil span { animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
+
+    #gpu-warn {
+      display: none; position: fixed; inset: 0; z-index: 80;
+      align-items: center; justify-content: center;
+      background: color-mix(in srgb, var(--ink) 55%, transparent);
+    }
+    #gpu-warn.open { display: flex; }
+    #gpu-warn .card {
+      width: min(360px, calc(100vw - 32px));
+      padding: 18px 18px 14px;
+      background: var(--paper);
+      color: var(--ink);
+      border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+      box-shadow: 0 18px 48px color-mix(in srgb, var(--ink) 22%, transparent);
+    }
+    #gpu-warn h2 {
+      font-size: 11px; letter-spacing: 0.28em; font-weight: 600;
+      margin-bottom: 10px;
+    }
+    #gpu-warn p {
+      font-size: 12px; letter-spacing: 0.04em; line-height: 1.55;
+      margin-bottom: 16px; opacity: 0.86;
+    }
+    #gpu-warn .row { display: flex; gap: 8px; justify-content: flex-end; }
+    #gpu-warn button {
+      font: inherit; letter-spacing: 0.16em; font-size: 10px;
+      padding: 8px 12px; cursor: pointer;
+      border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+      background: color-mix(in srgb, var(--ink) 8%, transparent);
+      color: var(--ink);
+    }
+    #gpu-warn #gpu-warn-ok {
+      background: var(--accent); color: #141414; border-color: var(--accent);
+    }
+
+    #mv-labels {
+      position: fixed; inset: 0;
+      z-index: 9; display: none; pointer-events: none;
+    }
+    body.mv #mv-labels { display: block; }
+    #mv-labels span {
+      position: absolute; pointer-events: auto; cursor: pointer;
+      font-size: 9px; letter-spacing: 0.22em; padding: 3px 8px;
+      background: color-mix(in srgb, var(--ink) 84%, transparent);
+      color: var(--paper); transition: background .15s ease;
+    }
+    #mv-labels span:hover { background: var(--accent); color: #141414; }
+    #mv-labels .tl { top: 10px; left: 12px; }
+    #mv-labels .tr { top: 10px; left: calc(50% + 10px); }
+    #mv-labels .bl { bottom: 10px; left: 12px; }
+    #mv-labels .br { bottom: 10px; left: calc(50% + 10px); }
+
+    #shortcuts {
+      position: fixed; bottom: 12px; left: 176px; z-index: 30;
+      display: none; padding: 10px 14px;
+      background: color-mix(in srgb, var(--ink) 84%, transparent);
+      color: var(--paper);
+      font-size: 9px; letter-spacing: 0.18em; line-height: 1.9;
+      pointer-events: none;
+    }
+    #shortcuts.open { display: block; }
+    #shortcuts b {
+      display: inline-block; min-width: 64px;
+      color: var(--accent); font-weight: normal;
+    }
+
+    body.surv::after {
+      content: ''; position: fixed; inset: 0; z-index: 14; pointer-events: none;
+      box-shadow: inset 0 0 150px rgba(0,0,0,.5);
+    }
+    #surv-tag {
+      display: none; position: fixed; bottom: 12px; right: 12px; z-index: 30;
+      font-size: 9px; letter-spacing: .24em; padding: 5px 9px;
+      background: color-mix(in srgb, var(--ink) 84%, transparent);
+      color: var(--paper); pointer-events: none;
+    }
+    body.surv #surv-tag { display: block; }
+    #surv-tag i {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      background: var(--accent); margin-right: 7px; vertical-align: 1px;
+      animation: pulse 1.1s ease-in-out infinite;
+    }
+    #fps {
+      display: none; position: fixed; top: 12px; left: 12px; z-index: 30;
+      font-size: 10px; letter-spacing: .2em; padding: 4px 8px;
+      background: color-mix(in srgb, var(--ink) 84%, transparent);
+      color: var(--paper); pointer-events: none; min-width: 74px; text-align: center;
+    }
+    #fps.open { display: block; }
+
+    #era-stamp {
+      display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 29;
+      pointer-events: none; text-align: center; color: var(--ink); padding: 8px 14px 7px;
+      background: color-mix(in srgb, var(--paper) 74%, transparent);
+    }
+    #era-stamp.open { display: block; }
+    #era-stamp b { display: block; font-size: 44px; font-weight: 600; letter-spacing: .06em; font-variant-numeric: tabular-nums; line-height: 1; }
+    #era-stamp span { display: block; margin-top: 4px; font-size: 10px; letter-spacing: .32em; }
+    @media (max-width: 700px) { #era-stamp { top: auto; bottom: 140px; } #era-stamp b { font-size: 32px; } }
+
+    #minimap-wrap {
+      position: fixed; bottom: 12px; left: 12px; z-index: 25;
+      display: flex; align-items: flex-end; gap: 8px;
+      pointer-events: none;
+    }
+    #minimap {
+      width: 148px; height: 148px;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+      box-shadow: 0 10px 28px color-mix(in srgb, var(--ink) 18%, transparent);
+      background: var(--paper);
+      image-rendering: pixelated;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    #minimap-legend {
+      list-style: none;
+      font-size: 8px; letter-spacing: 0.16em; line-height: 1.85;
+      padding: 7px 9px;
+      background: color-mix(in srgb, var(--ink) 84%, transparent);
+      color: var(--paper);
+    }
+    #minimap-legend li { display: flex; align-items: center; gap: 6px; }
+    #minimap-legend i {
+      width: 8px; height: 8px; display: inline-block; flex-shrink: 0;
+    }
+    #minimap-legend i.w { background: #5a8aa0; }
+    #minimap-legend i.r { background: #c4b9a4; }
+    #minimap-legend i.l { background: #e24a2e; }
+    #minimap-legend i.m { background: #7a6cff; }
+    #minimap-legend i.t { background: #ffc233; }
+    body.night #minimap-legend i.r { background: #2a2a2c; }
+
+    #bcard {
+      display: none; position: fixed; top: 44px; left: 12px; z-index: 28;
+      width: 252px; padding: 14px 16px; background: var(--paper); color: var(--ink);
+      border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+      border-left: 4px solid var(--accent);
+      box-shadow: 0 12px 32px color-mix(in srgb, var(--ink) 18%, transparent);
+      pointer-events: auto;
+    }
+    #bcard.open { display: block; }
+    #bcard h2 { font-size: 13px; letter-spacing: .12em; margin-bottom: 10px; }
+    #bcard dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; font-size: 10px; letter-spacing: .1em; }
+    #bcard dt { opacity: .65; }
+    #bcard dd { text-align: right; }
+    #bcard .bcard-actions {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+      margin-top: 12px; padding-top: 10px;
+      border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+    }
+    #bcard .bcard-actions button {
+      font: inherit; font-size: 9px; letter-spacing: .08em; padding: 5px 4px;
+      cursor: pointer; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+      background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink);
+      transition: background .12s ease, border-color .12s ease;
+    }
+    #bcard .bcard-actions button:hover {
+      background: var(--accent); color: #141414; border-color: var(--accent);
+    }
+    #bcard .bcard-actions button.on {
+      background: var(--accent); color: #141414; border-color: var(--accent);
+    }
+
+    #sculpt-bar {
+      display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 29;
+      flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px;
+      max-width: calc(100vw - 24px); padding: 6px 8px;
+      background: color-mix(in srgb, var(--paper) 90%, transparent);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+      border-radius: 12px;
+      box-shadow: 0 12px 36px color-mix(in srgb, var(--ink) 20%, transparent);
+    }
+    #sculpt-bar.open { display: flex; }
+    #sculpt-bar button {
+      font: inherit; font-size: 9px; letter-spacing: .12em; padding: 5px 8px;
+      border-radius: 6px; cursor: pointer;
+      border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+      background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink);
+      transition: background .12s ease, color .12s ease, border-color .12s ease;
+    }
+    #sculpt-bar button:hover:not(:disabled) { border-color: var(--accent); }
+    #sculpt-bar button.on {
+      background: var(--accent); color: #141414; border-color: var(--accent); font-weight: 600;
+    }
+    #sculpt-bar button:disabled { opacity: .35; cursor: default; }
+    #sculpt-bar .sb-sep { width: 1px; height: 18px; background: color-mix(in srgb, var(--ink) 18%, transparent); margin: 0 3px; }
+
+    #walk-hint {
+      display: none; position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 30;
+      font-size: 9px; letter-spacing: .18em; padding: 6px 10px; max-width: calc(100vw - 24px);
+      background: color-mix(in srgb, var(--ink) 84%, transparent); color: var(--paper); pointer-events: none;
+    }
+    body.walking #walk-hint { display: block; }
+
+    #walk-pad { display: none; position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 31; gap: 8px; }
+    #walk-pad button {
+      width: 48px; height: 48px; border: 0; border-radius: 10px; font: inherit; font-size: 15px; touch-action: none;
+      background: color-mix(in srgb, var(--ink) 84%, transparent); color: var(--paper);
+    }
+    @media (pointer: coarse) {
+      body.walking #walk-pad { display: flex; }
+      body.walking #walk-hint { display: none; }
+      body.walking #minimap-wrap { display: none; }
+      body.walking .gui-wrap { display: none; }
+    }
+
+    #atlas {
+      display: none; position: fixed; inset: 5vh 5vw; z-index: 60; padding: 20px;
+      background: var(--paper); color: var(--ink); overflow-y: auto;
+      border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+      box-shadow: 0 18px 48px color-mix(in srgb, var(--ink) 30%, transparent);
+    }
+    #atlas.open { display: block; }
+    .atlas-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .atlas-head h2 { font-size: 13px; letter-spacing: .28em; }
+    .atlas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 14px; }
+    .atlas-empty { font-size: 12px; opacity: .75; }
+    .atlas-card { position: relative; }
+    .atlas-open {
+      display: block; width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer;
+      background: color-mix(in srgb, var(--ink) 6%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); padding: 0 0 10px;
+    }
+    .atlas-open:hover { border-color: var(--accent); }
+    .atlas-open img { display: block; width: 100%; aspect-ratio: 8 / 5; object-fit: cover; margin-bottom: 8px; }
+    .atlas-open b, .atlas-open span { display: block; padding: 0 10px; overflow-wrap: anywhere; }
+    .atlas-open b { font-size: 11px; letter-spacing: .12em; }
+    .atlas-open span { font-size: 10px; opacity: .7; margin-top: 3px; }
+    #atlas .x {
+      font: inherit; font-size: 16px; line-height: 1; width: 28px; height: 28px; cursor: pointer;
+      border: 0; background: var(--ink); color: var(--paper);
+    }
+    #atlas .atlas-card .x { position: absolute; top: 6px; right: 6px; opacity: .8; }
+    #atlas .x:hover { background: var(--accent); }
+
+    @media (max-width: 900px) {
+      .gui-wrap { width: 232px; }
+    }
+    @media (max-width: 700px) {
+      .gui-wrap {
+        width: auto; top: 8px; right: 8px;
+        max-height: calc(100vh - 16px);
+      }
+      .lil-gui { width: min(228px, calc(100vw - 16px)) !important; }
+      .lil-gui.closed { width: 132px !important; }
+      #minimap { width: 112px; height: 112px; }
+      #minimap-legend { display: none; }
+      #shortcuts { left: 12px; bottom: 132px; }
+      #minimap-wrap { z-index: 22; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="mv-labels">
+    <span class="tl" data-view="iso-se">ISO · SE</span>
+    <span class="tr" data-view="top">PLAN · TOP</span>
+    <span class="bl" data-view="horizon">HORIZON</span>
+    <span class="br" data-view="iso-sw">ISO · SW</span>
+  </div>
+  <div class="gui-wrap" id="gui-root"></div>
+
+  <div id="shortcuts">
+    <div><b>N</b>NEW SEED</div>
+    <div><b>← →</b>SEED HISTORY</div>
+    <div><b>1–6</b>VIEW PRESETS</div>
+    <div><b>F</b>FIT</div>
+    <div><b>R</b>RESET VIEW</div>
+    <div><b>C</b>CINEMA TOUR</div>
+    <div><b>M</b>MULTIVIEW</div>
+    <div><b>S</b>SURVEILLANCE</div>
+    <div><b>T</b>TIMELINE 1850 → 2150</div>
+    <div><b>H</b>TOGGLE HELP</div>
+  </div>
+
+  <div id="bcard" aria-live="polite"></div>
+  <div id="sculpt-bar" role="toolbar" aria-label="Sculpt"></div>
+  <div id="era-stamp" aria-live="polite"><b>2025</b><span></span></div>
+  <div id="walk-hint"></div>
+  <div id="walk-pad">
+    <button type="button" data-code="ArrowLeft" aria-label="left">◀</button>
+    <button type="button" data-code="ArrowUp" aria-label="forward">▲</button>
+    <button type="button" data-code="ArrowDown" aria-label="back">▼</button>
+    <button type="button" data-code="ArrowRight" aria-label="right">▶</button>
+    <button type="button" data-code="Escape" aria-label="exit">✕</button>
+  </div>
+  <div id="atlas" role="dialog" aria-label="Atlas"></div>
+
+  <div id="fps">-- FPS</div>
+  <div id="surv-tag"><i></i>SURVEILLANCE · CAM 01</div>
+
+  <aside id="minimap-wrap" aria-label="CLICK A DISTRICT">
+    <canvas id="minimap" width="176" height="176"></canvas>
+    <ul id="minimap-legend">
+      <li data-leg="water"><i class="w"></i><span>WATER</span></li>
+      <li data-leg="road"><i class="r"></i><span>ROAD</span></li>
+      <li data-leg="rail"><i class="l"></i><span>RAIL</span></li>
+      <li data-leg="metro"><i class="m"></i><span>METRO</span></li>
+      <li data-leg="train"><i class="t"></i><span>TRAIN</span></li>
+    </ul>
+  </aside>
+
+  <div id="gpu-warn">
+    <div class="card">
+      <h2 id="gpu-warn-title">STUDIO LIGHTING</h2>
+      <p id="gpu-warn-body">Contact AO and neon point lights. Much heavier on the GPU — frame rate may drop.</p>
+      <div class="row">
+        <button type="button" id="gpu-warn-no">CANCEL</button>
+        <button type="button" id="gpu-warn-ok">ENABLE</button>
+      </div>
+    </div>
+  </div>
+  <div class="veil" id="veil"><span>DRAWING…</span></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

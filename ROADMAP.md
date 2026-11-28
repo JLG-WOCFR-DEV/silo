@@ -1,0 +1,108 @@
+# SILO — Feuille de route d’évolution radicale (Handoff pour Astra)
+
+Ce document décrit le socle fondamental qui vient d’être livré (**Phase 1**) ainsi que les chantiers suivants, ordonnés par rapport valeur / risque technique, avec les fichiers à toucher et les invariants critiques du projet.
+
+---
+
+## Phase 1 — Livrée : Macro-topologies & Sculpture urbaine déterministe
+
+Les deux fondations les plus structurantes du moteur urbain sont en place et testées :
+
+### 1. Moteur de Macro-topologies (`src/world/topology.ts`)
+Quatre morphologies urbaines pilotées par `state.topology` (synchronisé dans l’URL et l’Atlas) :
+- **`grid`** *(défaut)* : comportement historique strictement inchangé (déterminisme bit-à-bit préservé sur toutes les graines existantes).
+- **`radial`** *(Citadelle radiale)* : acropole centrale surélevée, deux boulevards circulaires concentriques, douve circulaire navigable (avec `riverPath` bouclé pour les barges), axes cardinaux/diagonaux et ponts-portes monumentaux.
+- **`arcology`** *(Arcologie · Strates)* : trame orthogonale en canyon + **3 mégapodiums aériens sur pilotis** (`buildArcologyStrata`), passerelles aériennes (`skybridges`), jardins suspendus et **seconde strate de bâtiments cliquables en altitude** (avec `walkPads`, obstacles et drone pads).
+- **`archipelago`** *(Archipel · Viaducs)* : 5 îles escarpées séparées par des chenaux navigables, reliées par des **viaducs monumentaux sur piles** dont les plus longs portent des **pavillons habités en encorbellement** (type *Ponte Vecchio*), praticables en mode Marche.
+- **Scènes galerie** : `citadel`, `arcology`, `archipelago` ajoutées dans `src/ui/gallery.ts`.
+
+### 2. Couche d’éditions & Sculpture directe (`src/world/edits.ts`, `src/ui/sculpt.ts`)
+SILO n’est plus seulement contemplatif : chaque ville est directement sculptable sans perdre le déterminisme :
+- **Mode Sculpture** (raccourci `E` ou dossier *EXPLORER → SCULPTER LA VILLE*) :
+  - Pinceaux `1×1` ou `3×3` avec curseur 3D sur la grille (ray-march exact sur la carte de hauteurs `pickGridCell`) : *Élever*, *Canal/Creuser*, *Route*, *Centre*, *Industrie*, *Parc*.
+  - Pile **Undo / Redo** (`Ctrl+Z` / `Ctrl+Y` / `Cmd+Shift+Z`) via `EditHistory`.
+- **Mutations directes depuis la fiche bâtiment (`#bcard`)** :
+  - Clic sur un bâtiment → boutons `↻ STYLE`, `+2 ÉT.`, `-2 ÉT.`, `★ MONUMENT` (couronne + flèche), `♣ PARC` (démolition en bosquet), `↺ RÀZ`.
+- **Sérialisation URL compacte (`edits=...`)** : toutes les retouches sont encodées de façon canonique et bornée dans `state.edits`, donc partageables par lien et conservées dans l’Atlas.
+
+---
+
+## Phase 2 — Coupe architecturale interactive et export SVG
+
+- **Explorer → Coupe** règle l’axe X, Y ou Z, la position du plan et le côté conservé. Ces réglages suivent les liens et l’Atlas.
+- `sectionCut.ts` active la découpe locale des matériaux, y compris les ombres. `sectionGeometry.ts` calcule le poché et les hachures sur le CPU à partir des maillages existants. Les surfaces minces ouvertes de la coque donnent un trait de coupe. La coupe désactive l’occlusion ambiante Studio et le reflet miroir de l’eau tant qu’elle est active.
+- **Créer → Exporter SVG · Vue** projette la caméra active. Une grille de profondeur masque les traits occultés avant de les écrire dans les groupes terrain, bâtiments, annotations et coupe. Le SVG contient des tracés vectoriels, sans image incorporée.
+- Les tests couvrent l’axe, le sens, la conservation des vides, l’occultation et le partage. Le parcours Playwright est dans `e2e/section.spec.ts`.
+
+---
+
+## Phase 3 — Intérieurs vitrés, surfaces mouillées et mode maquette
+
+- **Atmos → Intérieurs vitrés** calcule la parallaxe sur les façades en verre, à partir des normales et des étages existants. Les stores et l’éclairage chaud ou froid varient par pièce. L’heure et les pannes de courant commandent les luminaires.
+- **Atmos → Surfaces mouillées** utilise un attribut de sommet pour distinguer les chaussées du reste du terrain. Sous la pluie, les routes et les surfaces horizontales des bâtiments reçoivent des flaques procédurales, avec des reflets stylisés du ciel et des néons. L’effet est suspendu sous la coque.
+- **PRINT → Mode maquette** déplace la bande nette dans une vue unique hors mode Marche. Le flou et le grade partagent la même passe plein écran. Le flou ne crée pas de tampon de profondeur dédié.
+- Les effets de surface sont activés par défaut en rendu couleur et suspendus en mode Encre et pendant le chantier. Les réglages suivent l’URL et l’Atlas. Les tests vérifient les matériaux, la sérialisation et le rendu WebGL avec une coupe active.
+
+---
+
+## Phase 4 — Chronologie vivante `1850 → 2150`
+
+- **Modèle d’époque (`src/core/era.ts`)** : `state.era` vaut 0 (ville actuelle complète) ou une année entière de 1850 à 2150. Elle suit l’URL (`era=`) et l’Atlas. Les années viennent de canaux RNG dédiés (`era:*`), donc la ville générée reste identique bit à bit, chronologie active ou non.
+- **Années par couche** : chaque parcelle reçoit une date de lotissement selon son quartier (faubourgs dès 1852, industrie 1874–1962, quartiers mixtes 1902–2045, centre 1948–2088). Ses volumes suivent avec 0 à 11 ans d’écart. Les infrastructures ont des dates fixes (`LAYER_YEAR`) : port 1866, ponts 1886, viaducs 1898, monorail 1958, métro 1968, néons 2004, drones 2016, arcologies à partir de 2040, montée des eaux dès 2088, coque SILO en 2112. Les ruines antiques précèdent la ville. La fiche bâtiment affiche la même année.
+- **Rendu sans régénération** : `GeoBuckets` écrit un attribut `aEra` par sommet. Le shader de `construction.ts` enterre ce qui n’est pas né et fait monter chaque volume en 7 ans (`ERA_RISE`), avec un seul uniforme `uEra`. Les traits encre reçoivent la naissance de leur volume (`edgeTags` dans `city.ts`, puis `jitterLineGeometry`). Le sommet partagé le plus tardif l’emporte.
+- **Côté CPU** : marche (pads et obstacles datés), fiche bâtiment, fumée des cheminées, grues, train, navette du métro, trafic, drones, néons, zeppelin (1910–1937, puis à partir de 2034), crue et coque. La coupe, l’affiche A3 et les exports SVG, GLB et STL ignorent ce qui n’est pas construit (`setGeometryEra` dans `sectionGeometry.ts`).
+- **Interface** : dossier *CHRONOLOGIE* (interrupteur, curseur d’année, défilement, vidéo) et touche `T`. Un tampon d’année et de période s’affiche en haut de l’écran.
+- **Vidéo** : *FILMER LA CHRONOLOGIE* enregistre le défilement 1850 → 2150 en 24 s, avec l’année incrustée. `exportWebm.ts` accepte une incrustation par image dessinée dans un canvas 2D. Le fichier s’appelle `<ville>-<graine>-1850-2150.webm`.
+- **Tests** : `src/core/era.test.ts`, `src/world/era.test.ts` (déterminisme, arêtes, marche, export) et `src/ui/url.test.ts`. Le parcours Playwright est dans `e2e/era.spec.ts`.
+- **Limites connues** : pendant le défilement, la coupe garde l’année du début et se met à jour à l’arrêt. Les étiquettes de quartier restent visibles en 1850. Les fondations d’une parcelle apparaissent à sa date de lotissement, avant ses bâtiments.
+
+---
+
+## Feuille de route pour la suite (Phases 5 → 7)
+
+### Phase 5 — Interface Studio (Remplacer `lil-gui`, Palette `⌘K` & Morphing A↔B)
+> **Modernise totalement l’expérience utilisateur.**
+
+- **Dock flottant minimal** (`src/ui/studioHud.ts`) :
+  - Remplacer ou replier en mode expert le panneau `lil-gui` (9 dossiers dans `src/ui/controls.ts`) au profit d’une barre basse à 5 onglets (*Explorer · Composer · Temps · Caméra · Tirages*) avec vignettes visuelles pour les palettes, ambiances (`looks.ts`) et topologies.
+- **Palette de commandes `⌘K` & Direction par intention** (`src/ui/commandPalette.ts`) :
+  - Recherche instantanée de toutes les actions, scènes, styles, palettes et topologies.
+  - Parseur sémantique local (FR/EN, zéro dépendance réseau) : ex. *"arcologie sous la pluie la nuit encre rouge"* → configure automatiquement `topology`, `sky`, `rain`, `palette`, `print`.
+- **Morphing / Comparaison A↔B** : rideau vertical interactif ou interpolation entre deux variantes (`variant A` vs `variant B`).
+
+---
+
+### Phase 6 — Immersion : Audio 3D spatialisé, Drone FPV & Causalité urbaine
+- **Audio 3D HRTF** (`src/audio/ambient.ts`) :
+  - Passer de la nappe globale à des sources spatialisées (`PannerNode` + `AudioListener` lié à `sceneKit.activeCamera`) : houle/mouettes sur le port (`berths`), grondement Doppler sur le train (`train.wagons[0]`), bourdonnement électrique sur les néons, brouhaha sur les marchés (`plazas`), réverbération de rue en mode Marche.
+- **Vol Drone FPV & Vue Cabine** (`src/ui/drone.ts`, `src/ui/walk.ts`) :
+  - Mode vol libre inertiel (tangage/roulis doux, évitement des collisions) + caméra embarquée à l’avant du train ou d’une barge.
+- **Causalité des événements** (`src/render/events.ts`, `src/render/traffic.ts`, `src/render/life.ts`) :
+  - Panne de courant en cascade quartier par quartier ; crue qui stoppe les voitures sur les axes bas ; jour de marché qui concentre piétons et barges vers les places.
+
+---
+
+### Phase 7 — Passage à l’échelle : Web Worker, `InstancedMesh` & Carte réelle (OSM)
+- **Déportation de `CityGenerator` en Web Worker** (`src/world/worker.ts`) :
+  - Transférer les tableaux typés (`Float32Array` positions/normales/couleurs/aGrow) en *Transferable* pour zéro freeze UI et permettre des grilles `64×64` ou `88×88`.
+- **Mode « Carte réelle → SILO »** (`src/world/osmImport.ts`) :
+  - Importer un extrait GeoJSON (ou requête Overpass optionnelle côté web/Electron, désactivée gracieusement dans l’artefact Claude) pour projeter fleuve, voirie et emprises réelles sur la grille SILO.
+
+---
+
+## Invariants techniques & pièges à connaître pour Astra
+
+1. **Déterminisme `grid` + `edits === ''`** : `src/world/city.test.ts` et `e2e/app.spec.ts` vérifient qu’une même graine produit exactement les mêmes structures. Ne jamais consommer les RNG (`rTer`, `rRoad`, `rZone`, `rPar`, `rArch`) différemment pour le mode `grid` par défaut.
+2. **Fusion de géométries (`mergeCompatible`)** : toujours passer par `GeoBuckets` / `mergeCompatible` (`src/architecture/builder.ts`) quand on mélange `BoxGeometry`/`CylinderGeometry` (indexées) et `IcosahedronGeometry` (non indexée), sinon `mergeGeometries` renvoie `null`.
+3. **Shaders `onBeforeCompile`** : `MaterialKit` chaîne `applyTone` (`src/render/palettes.ts`) puis `installGrowth` (`src/render/construction.ts`). Toute nouvelle injection shader (coupe architecturale, interior mapping, pluie) **doit** préserver l’ancien `onBeforeCompile` et concaténer `customProgramCacheKey`.
+4. **Budget VRAM & rendu** : la machine de dev a 8 Go de VRAM souvent partagés avec le compositeur ; garder les nouvelles passes post-traitement optionnelles ou très légères (1 pass full-screen max), et respecter `sceneKit.adapt(raw)` dans `src/render/sceneSetup.ts`.
+5. **Triple cible de distribution** :
+   - Web (`npm run build`)
+   - Desktop Electron (`npm run electron:build:linux`)
+   - Artefact mono-fichier Claude (`npm run build:artifact` — aucune dépendance réseau obligatoire ; les téléchargements binaires passent par `src/ui/download.ts` + `src/ui/zip.ts`).
+6. **Commandes de validation avant tout commit / handoff** :
+   ```bash
+   npm run lint && npm run typecheck && npm run test && npm run build
+   # Et pour les parcours navigateur complets :
+   npm run e2e
+   ```

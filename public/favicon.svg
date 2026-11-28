@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="SILO">
+  <rect width="32" height="32" fill="#12141c"/>
+  <ellipse cx="16" cy="26.2" rx="6.2" ry="2.1" fill="#0c0d12"/>
+  <rect x="10" y="8" width="12" height="18" fill="#e6e3dc"/>
+  <ellipse cx="16" cy="26" rx="6" ry="2" fill="#cfcbc3"/>
+  <ellipse cx="16" cy="8" rx="6" ry="2.35" fill="#f4f1ea"/>
+  <rect x="14" y="13.5" width="4" height="5.5" fill="#ff4300"/>
+  <rect x="11.5" y="21.5" width="9" height="1.2" fill="#3a3631" opacity="0.55"/>
+</svg>

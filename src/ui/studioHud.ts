@@ -9,11 +9,14 @@ import { SCENES } from './gallery';
 import { applyIntentPatch, setupCommandPalette } from './commandPalette';
 import type { IntentResult, StudioCommand } from './commandPalette';
 import { getQuery } from './host';
+import { IMMERSION_LABELS } from './drone';
+import type { ImmersiveView } from './drone';
 
 type TabId = 'explore' | 'compose' | 'time' | 'camera' | 'draws';
 
 interface StudioHudOptions {
   capture(): string;
+  immersive(mode: ImmersiveView): boolean;
 }
 
 interface StudioCopy {
@@ -76,6 +79,16 @@ const STYLE_IDS: StyleMode[] = [
 ];
 
 const VIEWS: ViewPreset[] = ['iso-se', 'iso-sw', 'iso-nw', 'iso-ne', 'top', 'horizon'];
+const IMMERSIVE_KEYWORDS: Record<ImmersiveView, string> = {
+  drone: 'drone fpv flight vol',
+  train: 'train cabin cabine monorail',
+  barge: 'barge cabin cabine boat bateau'
+};
+const CITY_EVENTS = {
+  fr: { none: 'Aucun', auto: 'Auto', market: 'Jour de marché', flood: 'Crue', blackout: 'Panne de courant' },
+  en: { none: 'None', auto: 'Auto', market: 'Market day', flood: 'Flood', blackout: 'Blackout' }
+} as const;
+type StudioEvent = keyof typeof CITY_EVENTS.en;
 const VIEW_LABELS: Record<'fr' | 'en', Record<ViewPreset, string>> = {
   fr: { 'iso-se': 'Iso SE', 'iso-sw': 'Iso SO', 'iso-nw': 'Iso NO', 'iso-ne': 'Iso NE', top: 'Plan', horizon: 'Horizon' },
   en: { 'iso-se': 'Iso SE', 'iso-sw': 'Iso SW', 'iso-nw': 'Iso NW', 'iso-ne': 'Iso NE', top: 'Plan', horizon: 'Horizon' }
@@ -107,7 +120,29 @@ export function setupStudioHud(
   const signal = hudAbort.signal;
   const lang = state.lang;
   const copy = COPY[lang];
+  const immersiveLabels = IMMERSION_LABELS[lang];
+  const immersiveViews: ImmersiveView[] = ['drone', 'train', 'barge'];
+  const soundLabel = lang === 'fr' ? 'Audio 3D' : 'Spatial audio';
+  const eventLabels = CITY_EVENTS[lang];
+  const cityEvents = Object.keys(eventLabels) as StudioEvent[];
   let tab: TabId | null = null;
+
+  const enterImmersion = (mode: ImmersiveView): void => {
+    if (!options.immersive(mode)) return;
+    tab = null;
+    render();
+  };
+  const toggleSound = (): void => {
+    state.sound = !state.sound;
+    h.soundChanged(state.sound);
+    render();
+    root.querySelector<HTMLButtonElement>('[data-action="sound"]')?.focus();
+  };
+  const setEvent = (event: StudioEvent): void => {
+    state.event = event;
+    h.eventChanged();
+    root.querySelector<HTMLButtonElement>(`[data-city-event="${event}"]`)?.focus();
+  };
 
   if (new URLSearchParams(getQuery()).has('debug')) document.body.classList.add('expert');
 
@@ -193,6 +228,19 @@ export function setupStudioHud(
     { id: 'compare', label: copy.compare, group: copy.tabs.draws, keywords: 'curtain rideau before after', run: compare },
     { id: 'fit', label: copy.fit, group: copy.tabs.camera, keywords: 'frame cadrer', run: h.fit },
     { id: 'reset-view', label: copy.reset, group: copy.tabs.camera, keywords: 'camera caméra', run: h.resetView },
+    { id: 'spatial-audio', label: soundLabel, group: copy.tabs.camera, keywords: 'sound son audio hrtf', run: toggleSound },
+    ...immersiveViews.map((mode) => ({
+      id: `immersive-${mode}`, label: immersiveLabels[mode], group: copy.tabs.camera,
+      keywords: IMMERSIVE_KEYWORDS[mode],
+      aliases: [IMMERSION_LABELS.fr[mode], IMMERSION_LABELS.en[mode]],
+      run: () => enterImmersion(mode)
+    })),
+    ...cityEvents.map((event) => ({
+      id: `city-event-${event}`, label: eventLabels[event], group: copy.tabs.time,
+      keywords: 'event événement',
+      aliases: [CITY_EVENTS.fr[event], CITY_EVENTS.en[event]],
+      run: () => setEvent(event)
+    })),
     { id: 'timeline', label: copy.timeline, group: copy.tabs.time, keywords: 'era chronologie history', run: () => h.eraSweep(false) },
     { id: 'rain', label: lang === 'fr' ? 'Activer / couper la pluie' : 'Toggle rain', group: copy.tabs.time, keywords: 'rain pluie', run: () => {
       state.rain = !state.rain; h.rainChanged(state.rain); render();
@@ -307,12 +355,21 @@ export function setupStudioHud(
       <button type="button" data-era="0" aria-pressed="${state.era === 0}">${copy.present}</button>
       <label><span>${state.era > 0 ? state.era : 2025}</span><input type="range" min="1850" max="2150" step="1" value="${state.era > 0 ? state.era : 2025}" /></label>
       <button type="button" data-action="era-sweep">${copy.timeline}</button>
+    </div>
+    <h2>${lang === 'fr' ? 'Événements' : 'City events'}</h2>
+    <div class="studio-segments">
+      ${cityEvents.map((event) => button(eventLabels[event], `data-city-event="${event}" aria-pressed="${state.event === event}"`)).join('')}
     </div>`;
 
   const renderCamera = (): string => `
     <h2>${copy.camera}</h2>
     <div class="camera-grid">
       ${VIEWS.map((view) => button(VIEW_LABELS[lang][view], `data-view="${view}"`)).join('')}
+    </div>
+    <h2>${lang === 'fr' ? 'Immersion' : 'Immersive views'}</h2>
+    <div class="studio-segments">
+      ${immersiveViews.map((mode) => button(immersiveLabels[mode], `data-immersive="${mode}"`)).join('')}
+      ${button(soundLabel, `data-action="sound" aria-pressed="${state.sound}"`)}
     </div>
     <div class="studio-actions">
       ${button(copy.fit, 'data-action="fit"')}
@@ -378,6 +435,8 @@ export function setupStudioHud(
       state.sky = target.dataset.sky as AppState['sky']; h.skyChanged(); render(); return;
     }
     if (target.dataset.view) { setView(target.dataset.view as ViewPreset); return; }
+    if (target.dataset.immersive) { enterImmersion(target.dataset.immersive as ImmersiveView); return; }
+    if (target.dataset.cityEvent) { setEvent(target.dataset.cityEvent as StudioEvent); return; }
     if (target.dataset.variant) { setVariant(Number(target.dataset.variant)); return; }
     if (target.dataset.era === '0') { state.era = 0; h.eraChanged(true); render(); return; }
     switch (target.dataset.action) {
@@ -391,6 +450,7 @@ export function setupStudioHud(
       case 'fit': h.fit(); break;
       case 'reset': h.resetView(); break;
       case 'cinema': h.cinemaChanged(true); break;
+      case 'sound': toggleSound(); break;
       case 'new': state.seed = randomSeedString(); state.variant = 0; state.edits = ''; h.regenerate(); break;
       case 'derive': setVariant((state.variant + 1) % 1000); break;
       case 'compare': compare(); break;

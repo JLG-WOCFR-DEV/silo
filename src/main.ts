@@ -9,7 +9,7 @@ import { SceneKit } from './render/sceneSetup';
 import { SkyController } from './render/sky';
 import { NightSky } from './render/nightsky';
 import { Traffic } from './render/traffic';
-import { CityLife } from './render/life';
+import { berthWorld, CityLife } from './render/life';
 import { SmokeField } from './render/smoke';
 import { HoloField } from './render/holo';
 import { CloudField } from './render/clouds';
@@ -38,6 +38,8 @@ import { ERA_MAX, ERA_MIN, ERA_SWEEP_SECONDS, LAYER_YEAR, eraFlood, eraPeriod, e
 import { CityEvents } from './render/events';
 import { eventHour, resolveEvent } from './core/events';
 import { WalkController } from './ui/walk';
+import { IMMERSION_LABELS, ImmersiveCamera } from './ui/drone';
+import type { ImmersiveView } from './ui/drone';
 import { buildingCard, pickBuilding } from './world/buildingInfo';
 import type { Building } from './world/buildingInfo';
 import { SculptUI, pickGridCell } from './ui/sculpt';
@@ -106,6 +108,10 @@ const trafficRng = createRng('traffic-lane', 'flow');
 const traffic = new Traffic(sceneKit.scene, trafficRng);
 const lifeRng = createRng('city-life', 'flow');
 const life = new CityLife(sceneKit.scene, lifeRng);
+const events = new CityEvents(sceneKit.scene, createRng('city-events', 'flow'));
+for (const material of Object.values(kit.materials)) {
+  if (material !== kit.materials.water && material !== kit.materials.foliage) events.grid.install(material);
+}
 const smoke = new SmokeField(sceneKit.scene, createRng('chimney-smoke', 'flow'));
 const caveFog = new CaveFog();
 sceneKit.scene.add(caveFog.group);
@@ -119,7 +125,7 @@ const rain = new RainField();
 sceneKit.scene.add(rain.group);
 rain.setEnabled(state.rain);
 rain.setShell(state.shell);
-const holo = new HoloField(sceneKit.scene);
+const holo = new HoloField(sceneKit.scene, events.grid);
 holo.setEnabled(state.neon);
 const clouds = new CloudField(sceneKit.scene);
 clouds.setEnabled(state.clouds);
@@ -127,13 +133,9 @@ sceneKit.beforeView.push((cam) => clouds.orient(cam));
 const storm = new Storm();
 const ambience = new AmbientAudio();
 sceneKit.beforeView.push((cam) => smoke.orient(cam.quaternion));
-document.addEventListener(
-  'pointerdown',
-  () => {
-    if (state.sound && !ambience.active) ambience.setEnabled(true);
-  },
-  { once: true }
-);
+const unlockSound = (): void => { if (state.sound) ambience.unlock(); };
+document.addEventListener('pointerdown', unlockSound);
+document.addEventListener('keydown', unlockSound);
 const zeppelin = new Zeppelin(sceneKit.scene, kit, createRng(state.seed, 'air'));
 const paper = new PaperOverlay();
 const waterMirror = new WaterMirror(sceneKit.scene);
@@ -141,11 +143,18 @@ const sectionCut = new SectionCut(sceneKit.renderer, sceneKit.scene);
 const tmpInk = new THREE.Color();
 const rainSkyFallback = new THREE.Color('#8293a6');
 const construction = new Construction();
-const events = new CityEvents(sceneKit.scene, createRng('city-events', 'flow'));
 const walk = new WalkController(sceneKit.renderer.domElement, () => {
   setWalk(false);
   guiBridge.resetModes('walk');
 });
+const immersion = new ImmersiveCamera(sceneKit.renderer.domElement, leaveImmersion, immersionOverlayOpen);
+const immersionHud = document.getElementById('immersion-hud');
+const immersionMessage = document.getElementById('immersion-message');
+const gpuWarning = document.getElementById('gpu-warn');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const mount = new THREE.Matrix4();
+const trainAudioPosition = new THREE.Vector3();
+let waterHeight = WATER_LEVEL * STEP - 0.28;
 const initialCam = readCam();
 sceneKit.onInteract = dropCam;
 sceneKit.onFollowEnd = () => guiBridge.resetModes('follow');
@@ -383,6 +392,7 @@ if (minimapEl) {
       y: 6,
       z: p.z
     };
+    leaveImmersion();
     sceneKit.flyTo(hit.x, hit.y, hit.z);
   });
   minimapEl.addEventListener('mousemove', (e) => {
@@ -421,6 +431,7 @@ function regenerate(): void {
     pendingRegen = true;
     return;
   }
+  leaveImmersion();
   building = true;
   veilLabel.textContent = t().drawing;
   veil.classList.remove('done');
@@ -476,13 +487,16 @@ function regenerate(): void {
     construction.attach(current.group, kit.mat('ground'));
     shownEra = -1;
     applyEra();
-    events.attach(
-      [
-        ...current.plazas.map((p) => ({ x: p.x, y: p.y, z: p.z, r: Math.max(p.w, p.d) * 0.6 })),
-        ...current.districts.map((d) => ({ x: d.x, y: d.y + 3, z: d.z, r: 7 }))
-      ],
-      current.heights
-    );
+    events.attach(current.plazas, current.heights, current.districts);
+    const lanes = current.waterLanes;
+    ambience.attach({
+      harbor: current.berths.flatMap((berth) => {
+        const pos = berthWorld(berth, lanes);
+        return pos ? [{ ...pos, y: WATER_LEVEL * STEP + 0.7 }] : [];
+      }),
+      neon: holo.audioPositions(),
+      market: current.plazas
+    });
     // La ville a changé sous nos pieds : on repart d'une rue praticable.
     if (walk.active && !walk.enter(current.walk)) {
       setWalk(false);
@@ -529,12 +543,13 @@ function refreshFrame(): void {
   kit.setInk(state.wireframe === 'ink', sky.nightMix);
   kit.setNight(state.lights ? sky.nightMix : 0);
   traffic.setNight(state.lights ? sky.nightMix : 0, kit.palette.nightGlow);
-  applyNeonLook();
   applyPrint();
-  applyHourLife();
   sky.applyLights(sceneKit.sun, sceneKit.hemi);
   applyShellLook();
   stepStorm(4);
+  stepEvents(4);
+  applyNeonLook();
+  applyHourLife();
   traffic.update(0.016);
   life.update(0.016);
   smoke.update(0.016);
@@ -544,16 +559,16 @@ function refreshFrame(): void {
   lightShafts.update(0.016, now, sky.nightMix);
   rain.update(0.016);
   holo.update(0.016);
-  stepEvents(4);
   applySurfaces();
   applyCloudParams();
   clouds.update(0.016, sky.nightMix, kit.palette);
   if (current) updateCranes(current.cranes, 0.016, life.portBusy);
-  if (current?.train) updateTrain(current.train, 0.016);
+  stepTrain(0.016);
   current?.metroShuttle?.update(0.016);
   nightSky.update(sky.nightMix);
   tintLabels();
   syncSection();
+  stepImmersion(0.016);
   sceneKit.render();
   if (state.paper) paper.render(sceneKit.renderer, sky.nightMix, state.wireframe === 'ink', 0.05);
   document.body.classList.toggle('night', sky.nightMix > 0.5);
@@ -576,14 +591,14 @@ function applyCloudParams(): void {
 
 /** Intensité du bloom et visibilité holo selon nuit, néon et mode encre. */
 function applyNeonLook(): void {
-  const night = (state.lights ? sky.nightMix : 0) * events.power;
-  holo.setNight(state.neon ? night : 0);
+  const night = state.lights && eraBuilt(LAYER_YEAR.neon) ? sky.nightMix : 0;
+  holo.setNight(state.neon && events.power > 0 ? night : 0);
   const ink = state.wireframe === 'ink';
   const studio = state.lighting === 'studio' && !ink;
   holo.setStudio(studio);
   sceneKit.setAo(studio && !construction.active);
   const punch = state.palette === 'blade' ? 1.15 : 0.72;
-  sceneKit.setBloom(state.neon && night > 0.2 ? night * 0.58 * (ink ? 0.22 : 1) * punch : 0);
+  sceneKit.setBloom(state.neon && night > 0.2 ? night * 0.58 * (ink ? 0.22 : 1) * punch * events.power : 0);
 }
 
 /** Grade PRINT : un mode, indépendant de la lumière studio. */
@@ -601,7 +616,7 @@ function applySurfaces(): void {
     color && state.interiors,
     color && state.rain && !state.shell && state.wetSurfaces,
     sky.nightMix,
-    state.lights ? events.power : 0,
+    Number(state.lights),
     state.neon,
     bg instanceof THREE.Color ? bg : rainSkyFallback,
     kit.palette.nightGlow
@@ -628,17 +643,18 @@ function applyWireframe(): void {
   const mode = state.wireframe;
   const building = construction.active;
   const hide = mode === 'ink' || building;
+  const bargeCab = immersion.mode === 'barge';
   kit.inkMode = mode === 'ink';
   current.group.traverse((o) => {
     if (o.userData.annotation) o.visible = state.annotations && mode !== 'off' && !building;
-    else if (o.userData.districtLabel) o.visible = !building && !walk.active;
+    else if (o.userData.districtLabel) o.visible = !building && !walk.active && !immersion.mode;
     else if (o.userData.edges) o.visible = mode !== 'off' && !building;
     else if (o.userData.edgesHidden) o.visible = mode === 'ink' && !building;
-    else if (o === current?.water) o.visible = mode !== 'ink' || events.waterLift > 0.05;
+    else if (o === current?.water) o.visible = mode !== 'ink' || bargeCab || events.waterLift > 0.05;
     else if (o.userData.water) o.visible = mode !== 'ink';
   });
   traffic.setHidden(hide);
-  life.setHidden(hide);
+  life.setHidden(hide && !bargeCab);
   smoke.setHidden(hide);
   caveFog.setHidden(hide);
   shaftDust.setHidden(hide);
@@ -657,21 +673,23 @@ function currentEvent(): ReturnType<typeof resolveEvent> {
 function stepEvents(dt: number): void {
   events.set(currentEvent());
   events.setHidden(construction.active);
-  events.update(dt);
+  events.update(dt, state.era);
   // Fin de chronologie : la montée des eaux climatique rejoint la crue de l'événement.
   const lift = Math.max(events.waterLift, eraFlood(state.era) * events.maxLift);
+  waterHeight = WATER_LEVEL * STEP - 0.28 + lift;
   life.setWaterLift(lift);
+  life.setMarket(events.current === 'market', state.era);
+  traffic.setWaterHeight(waterHeight);
   waterMirror.mesh.position.y = WATER_LEVEL * STEP - 0.24 + lift;
   if (current) {
-    current.water.position.y = WATER_LEVEL * STEP - 0.28 + lift;
-    current.water.visible = state.wireframe !== 'ink' || lift > 0.05;
+    current.water.position.y = waterHeight;
+    current.water.visible = state.wireframe !== 'ink' || immersion.mode === 'barge' || lift > 0.05;
   }
   const power = events.power;
   if (power < 1) {
-    kit.setNight((state.lights ? sky.nightMix : 0) * power);
     sceneKit.hemi.intensity *= 1 - 0.35 * sky.nightMix * (1 - power);
   }
-  if (walk.active) {
+  if (walk.active || immersion.mode) {
     const fog = sceneKit.scene.fog as THREE.Fog | null;
     if (fog && !state.shell) {
       fog.near = 30;
@@ -682,8 +700,8 @@ function stepEvents(dt: number): void {
     const fog = sceneKit.scene.fog as THREE.Fog | null;
     if (fog) {
       // La caméra orbitale est à 150 unités : la nappe doit tomber dans cette plage.
-      const near = walk.active ? 0.5 : 118;
-      const far = walk.active ? 22 : 178;
+      const near = walk.active || immersion.mode ? 0.5 : 118;
+      const far = walk.active || immersion.mode ? 22 : 178;
       fog.near += (near - fog.near) * events.fog;
       fog.far += (far - fog.far) * events.fog;
     }
@@ -709,6 +727,7 @@ function startConstruction(record: boolean): void {
     return;
   }
   setWalk(false);
+  leaveImmersion();
   guiBridge.resetModes('walk');
   closeCard();
   current.born = performance.now() - 5000;
@@ -723,16 +742,17 @@ function setWalk(on: boolean): boolean {
   if (on === walk.active) return on;
   if (on) {
     if (!current || building) return false;
+    leaveImmersion();
     stopConstruction();
     sceneKit.setCinema(false);
     sceneKit.setSurveillance(false);
     sceneKit.setMultiView(false);
     document.body.classList.remove('mv');
     if (!walk.enter(current.walk)) return false;
-    sceneKit.setWalk(walk.camera);
+    sceneKit.setPerspective(walk.camera);
   } else {
     walk.leave();
-    sceneKit.setWalk(null);
+    sceneKit.setPerspective(null);
   }
   applyWireframe();
   document.body.classList.toggle('walking', on);
@@ -773,6 +793,7 @@ function setFollow(kind: FollowKind, index: number): boolean {
     return false;
   }
   if (!followPose(kind, index)) return false;
+  leaveImmersion();
   setWalk(false);
   guiBridge.resetModes('walk');
   sceneKit.setCinema(false);
@@ -786,6 +807,137 @@ function setFollow(kind: FollowKind, index: number): boolean {
 function leaveWalk(): void {
   if (!setWalk(false)) guiBridge.resetModes('walk');
 }
+
+function immersionOverlayOpen(): boolean {
+  return commandRoot.classList.contains('open') || compareRoot.classList.contains('open')
+    || atlasEl.classList.contains('open') || Boolean(gpuWarning?.classList.contains('open'));
+}
+
+function trainWagon(): THREE.Mesh | null {
+  if (!current?.train || construction.active || !eraBuilt(LAYER_YEAR.train)) return null;
+  return current.train.wagons[0] ?? null;
+}
+
+function stepTrain(dt: number): void {
+  if (!current?.train) return;
+  updateTrain(current.train, dt);
+  current.train.group.visible = trainWagon() !== null;
+}
+
+function readMount(mode: 'train' | 'barge'): boolean {
+  if (mode === 'barge') return eraBuilt(LAYER_YEAR.harbor) && life.bargeBow(mount);
+  const wagon = trainWagon();
+  if (!wagon) return false;
+  wagon.updateWorldMatrix(true, false);
+  mount.copy(wagon.matrixWorld);
+  return true;
+}
+
+function stepImmersion(dt: number): void {
+  if (!immersion.mode || !current) return;
+  if (immersion.mode === 'drone') {
+    immersion.fly(current.walk, dt, waterHeight, reducedMotion.matches, immersionOverlayOpen());
+  } else if (readMount(immersion.mode)) {
+    immersion.ride(mount, immersion.mode === 'barge', reducedMotion.matches ? 0 : dt);
+  } else {
+    leaveImmersion();
+  }
+}
+
+function refreshImmersionCopy(): void {
+  if (!immersionHud) return;
+  const fr = state.lang === 'fr';
+  const label = immersionHud.querySelector('[data-immersion-name]');
+  const hint = immersionHud.querySelector('[data-immersion-hint]');
+  const exit = immersionHud.querySelector('[data-immersion-exit]');
+  if (label) label.textContent = immersion.mode ? IMMERSION_LABELS[state.lang][immersion.mode] : '';
+  if (hint) hint.textContent = fr
+    ? 'ZQSD pour voler · Flèches ou glisser pour viser · Espace ↑ · X ↓ · Maj accélère'
+    : 'WASD to fly · Arrows or drag to look · Space ↑ · X ↓ · Shift boosts';
+  if (exit) exit.textContent = fr ? 'Quitter · Échap' : 'Exit · Esc';
+  const touchLabels = fr
+    ? ['À gauche', 'Avancer', 'Reculer', 'À droite', 'Monter', 'Descendre']
+    : ['Left', 'Forward', 'Back', 'Right', 'Ascend', 'Descend'];
+  immersionHud.querySelectorAll<HTMLButtonElement>('[data-flight]').forEach((button, i) => {
+    button.setAttribute('aria-label', touchLabels[i]);
+  });
+}
+
+function setImmersion(mode: ImmersiveView): boolean {
+  if (immersionMessage) immersionMessage.hidden = true;
+  const available = mode === 'train' ? trainWagon() !== null
+    : mode === 'barge' ? eraBuilt(LAYER_YEAR.harbor) && state.life && life.bargeCount > 0
+      : true;
+  if (!current || building || !available) {
+    if (immersionMessage) {
+      const fr = state.lang === 'fr';
+      immersionMessage.textContent = building
+        ? (fr ? 'La ville est en cours de dessin.' : 'The city is being drawn.')
+        : mode === 'barge'
+          ? (fr ? 'Aucune barge disponible. Vérifiez le port, l’option Vie et l’époque.' : 'No barge available. Check the harbor, Life and the era.')
+          : (fr ? 'Aucun train disponible à cette époque ou sur ce tirage.' : 'No train available in this era or draw.');
+      immersionMessage.hidden = false;
+    }
+    return false;
+  }
+  leaveWalk();
+  stopConstruction();
+  if (sculptUI.isOpen) {
+    setSculpt(false);
+    guiBridge.resetModes('sculpt');
+  }
+  closeCard();
+  sceneKit.setCinema(false);
+  sceneKit.setSurveillance(false);
+  sceneKit.setMultiView(false);
+  guiBridge.resetModes('tour');
+  document.body.classList.remove('mv');
+  immersion.enter(mode);
+  applyWireframe();
+  if (mode === 'barge') life.update(0);
+  stepImmersion(0);
+  if (!immersion.mode) return false;
+  sceneKit.setPerspective(immersion.camera);
+  if (immersionHud) {
+    immersionHud.dataset.mode = mode;
+    immersionHud.hidden = false;
+  }
+  refreshImmersionCopy();
+  queueMicrotask(() => {
+    if (immersion.mode) sceneKit.renderer.domElement.focus({ preventScroll: true });
+  });
+  return true;
+}
+
+function leaveImmersion(): void {
+  if (immersionMessage) immersionMessage.hidden = true;
+  if (!immersion.mode) return;
+  immersion.leave();
+  sceneKit.setPerspective(null);
+  const restoreFocus = document.activeElement === sceneKit.renderer.domElement || immersionHud?.contains(document.activeElement);
+  if (immersionHud) immersionHud.hidden = true;
+  applyWireframe();
+  if (restoreFocus) studioRoot.querySelector<HTMLButtonElement>('[data-tab="camera"]')?.focus();
+}
+
+function leavePerspective(): void {
+  leaveWalk();
+  leaveImmersion();
+}
+
+sceneKit.renderer.domElement.tabIndex = -1;
+immersionHud?.querySelector('[data-immersion-exit]')?.addEventListener('click', leaveImmersion);
+immersionHud?.querySelectorAll<HTMLButtonElement>('[data-flight]').forEach((button) => {
+  const code = button.dataset.flight ?? '';
+  button.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    button.setPointerCapture(e.pointerId);
+    immersion.press(code, true);
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    button.addEventListener(event, () => immersion.press(code, false));
+  }
+});
 
 function closeCard(): void {
   cardBuilding = null;
@@ -837,7 +989,7 @@ function setSculpt(on: boolean): void {
       syncSection();
       syncUrl(state);
     }
-    leaveWalk();
+    leavePerspective();
     stopConstruction();
     closeCard();
     sceneKit.setCinema(false);
@@ -976,7 +1128,7 @@ function openBuildingCard(hit: Building): void {
   dom.addEventListener('pointerup', (e) => {
     const start = down;
     down = null;
-    if (!start || !current || building || construction.active || sceneKit.multiViewActive) return;
+    if (!start || !current || building || construction.active || immersion.mode || sceneKit.multiViewActive) return;
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5 || performance.now() - start.t > 500) return;
     const worldRay = rayFromEvent(e);
     const activeTool = sculptUI.activeTool;
@@ -1140,7 +1292,7 @@ document.querySelectorAll<HTMLSpanElement>('#mv-labels span').forEach((sp) => {
 
 /** Ouvre une ville partagée sans recharger la page. */
 function openLink(query: string): void {
-  leaveWalk();
+  leavePerspective();
   stopConstruction();
   const lang = state.lang;
   setQuery(query);
@@ -1287,7 +1439,7 @@ function bindGUI(): void {
       syncUrl(state);
     },
     surveillanceChanged: (on: boolean) => {
-      if (on) leaveWalk();
+      if (on) leavePerspective();
       sceneKit.setSurveillance(on);
       if (!on) refreshFrame();
     },
@@ -1312,12 +1464,14 @@ function bindGUI(): void {
       refreshFrame();
     },
     presetChanged: (id: ViewPreset) => {
+      leavePerspective();
       dropCam();
       sceneKit.setPreset(id);
     },
     eventChanged: () => refreshFrame(),
     sectionChanged: () => {
       if (state.section !== 'off') {
+        leaveImmersion();
         stopConstruction();
         closeCard();
         if (sculptUI.isOpen) {
@@ -1352,11 +1506,11 @@ function bindGUI(): void {
     export3d,
     exportSvg,
     cinemaChanged: (on: boolean) => {
-      if (on) leaveWalk();
+      if (on) leavePerspective();
       sceneKit.setCinema(on);
     },
     multiviewChanged: (on) => {
-      if (on) leaveWalk();
+      if (on) leavePerspective();
       sceneKit.setMultiView(on);
       document.body.classList.toggle('mv', on);
     },
@@ -1374,11 +1528,15 @@ function bindGUI(): void {
       }
     },
     fit: () => {
+      leavePerspective();
       if (current) sceneKit.fitTo(current.group);
     },
-    resetView: () => sceneKit.resetView(),
+    resetView: () => {
+      leavePerspective();
+      sceneKit.resetView();
+    },
     savePNG: () =>
-      savePNG(sceneKit.renderer, sceneKit.scene, sceneKit.camera, 2, (r) => {
+      savePNG(sceneKit.renderer, sceneKit.scene, sceneKit.activeCamera, 2, (r) => {
         if (state.paper) paper.render(r, sky.nightMix, state.wireframe === 'ink', 1, true);
       }, () => {
         sceneKit.syncComposer();
@@ -1392,6 +1550,7 @@ function bindGUI(): void {
       }),
     langChanged: () => {
       setActiveLang(state.lang);
+      refreshImmersionCopy();
       renderSculptBar();
       syncUrl(state);
       setTimeout(() => bindGUI(), 0);
@@ -1399,7 +1558,13 @@ function bindGUI(): void {
   };
   setupGUI(guiRoot, state, handlers);
   setupStudioHud(studioRoot, commandRoot, compareRoot, state, handlers, {
-    capture: () => sceneKit.renderer.domElement.toDataURL('image/png')
+    capture: () => {
+      leaveImmersion();
+      sceneKit.render();
+      overlayPaper(sceneKit.renderer);
+      return sceneKit.renderer.domElement.toDataURL('image/png');
+    },
+    immersive: setImmersion
   });
 }
 
@@ -1455,7 +1620,6 @@ function animate(): void {
   sceneKit.update();
   // Temps réel : la durée du chantier doit coller à celle de la vidéo, même à bas FPS.
   if (construction.update(Math.min(raw, 0.5))) endConstruction();
-  walk.update(dt, WATER_LEVEL * STEP - 0.28 + events.waterLift);
   sceneKit.tickFly(dt);
   sceneKit.tickFollow(dt);
   sceneKit.tickCinema(dt);
@@ -1465,13 +1629,15 @@ function animate(): void {
   kit.setInk(state.wireframe === 'ink', sky.nightMix);
   kit.setNight(state.lights ? sky.nightMix : 0);
   traffic.setNight(state.lights ? sky.nightMix : 0, kit.palette.nightGlow);
-  applyNeonLook();
   applyPrint();
-  applyHourLife();
   sky.applyLights(sceneKit.sun, sceneKit.hemi);
   applyShellLook();
   stepStorm(dt);
+  stepEraSweep(raw);
   stepEvents(dt);
+  applyNeonLook();
+  applyHourLife();
+  walk.update(dt, waterHeight);
   applySurfaces();
   traffic.update(dt);
   life.update(dt);
@@ -1485,26 +1651,28 @@ function animate(): void {
   holo.update(dt);
   applyCloudParams();
   clouds.update(dt, sky.nightMix, kit.palette);
-  stepEraSweep(raw);
   if (current) {
     updateCranes(current.cranes, dt, life.portBusy);
     const cranesUp = eraBuilt(LAYER_YEAR.cranes);
     for (const c of current.cranes) c.group.visible = cranesUp;
   }
-  if (current?.train) {
-    updateTrain(current.train, dt);
-    current.train.group.visible = !construction.active && eraBuilt(LAYER_YEAR.train);
-  }
+  stepTrain(dt);
   current?.metroShuttle?.update(dt);
   if (current?.metroShuttle) current.metroShuttle.group.visible = eraBuilt(LAYER_YEAR.shuttle);
   nightSky.update(sky.nightMix);
   if (state.zeppelin) zeppelin.update(dt);
   tintLabels();
   syncSection();
+  stepImmersion(dt);
   sceneKit.render();
   if (state.paper) paper.render(sceneKit.renderer, sky.nightMix, state.wireframe === 'ink', dt);
   document.body.classList.toggle('night', sky.nightMix > 0.5);
   ambience.setNight(sky.nightMix);
+  if (ambience.active) {
+    const train = trainWagon()?.getWorldPosition(trainAudioPosition) ?? null;
+    ambience.updateSpatial(sceneKit.activeCamera, dt, walk.active, train,
+      !construction.active && eraBuilt(LAYER_YEAR.harbor), neonAudio, marketAudio);
+  }
   waterMirror.setNight(sky.nightMix, state.section !== 'off' || state.wireframe === 'ink' || state.lighting !== 'studio');
   drawMinimap();
 }
@@ -1537,11 +1705,21 @@ function confirmStudio(): Promise<boolean> {
 function applyHourLife(): void {
   const pulse = civicFromState(state, sky.nightMix);
   const ev = currentEvent();
-  const cars = pulse.traffic * (ev === 'flood' ? 0.15 : ev === 'blackout' ? 0.4 : 1) * eraPresence(state.era, LAYER_YEAR.cars, 18);
+  const cars = pulse.traffic * eraPresence(state.era, LAYER_YEAR.cars, 18);
   const peds = ev === 'market' ? 1 : ev === 'flood' ? pulse.peds * 0.2 : pulse.peds;
   traffic.setBusy(state.traffic ? cars : 0);
   life.setBusy(state.life ? peds : 0, state.life ? pulse.drones * eraPresence(state.era, LAYER_YEAR.drones, 8) : 0);
   if (state.sound) ambience.setPulse(pulse.audio);
+}
+
+function neonAudio(p: { x: number; z: number }): number {
+  if (!state.neon || !state.lights || !holo.group.visible || !eraBuilt(LAYER_YEAR.neon)) return 0;
+  return sky.nightMix * events.grid.at(p.x, p.z);
+}
+
+function marketAudio(p: { year?: number }): number {
+  if (construction.active || !state.life || (p.year && !eraBuilt(p.year))) return 0;
+  return events.current === 'market' ? 1 : civicFromState(state, sky.nightMix).peds * 0.3;
 }
 
 function tintLabels(): void {
@@ -1621,6 +1799,15 @@ if (new URLSearchParams(getQuery()).has('debug')) {
     standing: current ? current.buildings.filter((b) => eraBuilt(b.year)).length : 0,
     buildings: current?.buildings.length ?? 0,
     view: sceneKit.getView()
+  });
+  (window as unknown as Record<string, unknown>).__immersion = () => ({
+    mode: immersion.mode,
+    camera: sceneKit.activeCamera.position.toArray(),
+    direction: sceneKit.activeCamera.getWorldDirection(new THREE.Vector3()).toArray(),
+    audio: { ...ambience.debugInfo(), ...ambience.spatialDebug() },
+    districts: events.grid.snapshot(),
+    flood: traffic.floodedCount,
+    market: life.marketDebug
   });
   (window as unknown as Record<string, unknown>).__glb = async () => {
     if (!current) return null;

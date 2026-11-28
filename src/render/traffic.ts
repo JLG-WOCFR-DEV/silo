@@ -27,6 +27,16 @@ export class Traffic {
   private enabled = true;
   private hidden = false;
   private busy = 1;
+  private waterHeight = -Infinity;
+  private stalled = 0;
+
+  setWaterHeight(y: number): void {
+    this.waterHeight = y;
+  }
+
+  get floodedCount(): number {
+    return this.stalled;
+  }
 
   setEnabled(v: boolean): void {
     this.enabled = v;
@@ -108,6 +118,7 @@ export class Traffic {
   }
 
   update(dt: number): void {
+    this.stalled = 0;
     if (!this.enabled || this.hidden || this.cars.length === 0) {
       this.mesh.visible = false;
       return;
@@ -119,7 +130,9 @@ export class Traffic {
     for (let i = 0; i < n; i++) {
       const car = this.cars[i];
       const len = runWorldLength(car.run);
-      car.t += ((car.dir * car.speed * dt) / len);
+      const roadHeight = (car.run.level + 1) * STEP;
+      if (this.waterHeight >= roadHeight) this.stalled++;
+      else car.t += (car.dir * car.speed * dt) / len;
       car.t = ((car.t % 1) + 1) % 1;
 
       const startX = car.run.from * CELL - HALF;
@@ -133,7 +146,7 @@ export class Traffic {
         z = startX + car.t * (endX - startX);
         x = (car.run.line + 0.5) * CELL - HALF - car.dir * 0.42;
       }
-      const y = (car.run.level + 1) * STEP + 0.16;
+      const y = roadHeight + 0.16;
 
       this.dummy.position.set(x, y, z);
       this.dummy.rotation.set(0, car.run.axis === 'x' ? 0 : Math.PI / 2, 0);

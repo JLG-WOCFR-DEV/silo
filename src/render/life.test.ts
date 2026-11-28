@@ -41,4 +41,24 @@ describe('CityLife barges and plazas', () => {
     );
     expect(life.counts.peds).toBeGreaterThan(8);
   });
+
+  it('redirects barges and pedestrians to an existing market, then releases the boats', () => {
+    const life = new CityLife(new THREE.Scene(), createRng('MARKET', 'flow'));
+    const plaza = { x: 4, z: 4, y: 3, w: 6, d: 5, year: 1900 };
+    life.attach([], [], [], [], PALETTES.signal, 4, 0, 0, 0,
+      [{ x: -20, z: 0 }, { x: 4, z: 0 }, { x: 20, z: 0 }], [plaza]);
+    life.setMarket(true, 1850);
+    life.update(0.1);
+    expect(life.marketDebug).toEqual({ peds: 0, barges: 0 });
+    life.setMarket(true, 2000);
+    for (let i = 0; i < 500; i++) life.update(0.1);
+    expect(life.marketDebug).toEqual({ peds: 16, barges: 4 });
+    expect(life.bargePoses()[0].x).toBeCloseTo(4);
+    const bow = new THREE.Matrix4();
+    expect(life.bargeBow(bow)).toBe(true);
+    life.setMarket(false, 2000);
+    life.update(0.5);
+    expect(life.marketDebug).toEqual({ peds: 0, barges: 0 });
+    expect(Math.abs(life.bargePoses()[0].x - 4)).toBeGreaterThan(0.5);
+  });
 });

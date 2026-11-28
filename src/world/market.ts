@@ -11,6 +11,7 @@ export interface Plaza {
   y: number;
   w: number;
   d: number;
+  year?: number;
 }
 
 const AWNING: Array<'accent' | 'primary' | 'secondary'> = ['accent', 'primary', 'secondary'];

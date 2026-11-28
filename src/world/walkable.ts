@@ -44,6 +44,31 @@ const CLIMB = STEP + 0.2;
 const inside = (r: { x: number; z: number; w: number; d: number }, x: number, z: number, m = 0): boolean =>
   Math.abs(x - r.x) <= r.w / 2 + m && Math.abs(z - r.z) <= r.d / 2 + m;
 
+const DRONE_RADIUS = 0.4;
+const FLIGHT_RADIUS = 62; // La spirale de la coque commence au-delà.
+
+/** Volume libre autour du drone, avec tabliers traversables par-dessous. */
+export function canFly(w: WalkWorld, x: number, y: number, z: number, water: number): boolean {
+  const r = DRONE_RADIUS;
+  if (x * x + z * z > FLIGHT_RADIUS ** 2 || y < water + r || y > 80) return false;
+  const x0 = Math.max(0, Math.floor((x - r + HALF) / CELL));
+  const x1 = Math.min(GRID - 1, Math.floor((x + r + HALF) / CELL));
+  const z0 = Math.max(0, Math.floor((z - r + HALF) / CELL));
+  const z1 = Math.min(GRID - 1, Math.floor((z + r + HALF) / CELL));
+  for (let iz = z0; iz <= z1; iz++) {
+    for (let ix = x0; ix <= x1; ix++) {
+      const i = iz * GRID + ix;
+      if (!w.holes.has(i) && w.heights[i] >= WATER_LEVEL && y < (w.heights[i] + 1) * STEP + r) return false;
+      const deck = w.decks.get(i);
+      if (deck !== undefined && Math.abs(y - deck) < r + 0.15) return false;
+    }
+  }
+  for (const pad of w.pads) {
+    if (Math.abs(y - pad.y) < r + 0.18 && built(w, pad) && inside(pad, x, z, r)) return false;
+  }
+  return !w.obstacles.some((o) => y + r > o.y0 && y - r < o.y1 && built(w, o) && inside(o, x, z, r));
+}
+
 /** Hauteur du sol, ou null (eau, fosse, hors carte). */
 export function groundAt(w: WalkWorld, x: number, z: number): number | null {
   const ix = Math.floor((x + HALF) / CELL);

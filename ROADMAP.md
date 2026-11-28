@@ -58,7 +58,7 @@ SILO n’est plus seulement contemplatif : chaque ville est directement sculptab
 
 ---
 
-## Feuille de route pour la suite (Phases 5 → 7)
+## Livraisons et suite (phases 5 à 7)
 
 ### Phase 5 — Livrée : Interface Studio, Palette `⌘K` & Comparaison A↔B
 
@@ -72,13 +72,13 @@ SILO n’est plus seulement contemplatif : chaque ville est directement sculptab
 
 ---
 
-### Phase 6 — Immersion : Audio 3D spatialisé, Drone FPV & Causalité urbaine
-- **Audio 3D HRTF** (`src/audio/ambient.ts`) :
-  - Passer de la nappe globale à des sources spatialisées (`PannerNode` + `AudioListener` lié à `sceneKit.activeCamera`) : houle/mouettes sur le port (`berths`), grondement Doppler sur le train (`train.wagons[0]`), bourdonnement électrique sur les néons, brouhaha sur les marchés (`plazas`), réverbération de rue en mode Marche.
-- **Vol Drone FPV & Vue Cabine** (`src/ui/drone.ts`, `src/ui/walk.ts`) :
-  - Mode vol libre inertiel (tangage/roulis doux, évitement des collisions) + caméra embarquée à l’avant du train ou d’une barge.
-- **Causalité des événements** (`src/render/events.ts`, `src/render/traffic.ts`, `src/render/life.ts`) :
-  - Panne de courant en cascade quartier par quartier ; crue qui stoppe les voitures sur les axes bas ; jour de marché qui concentre piétons et barges vers les places.
+### Phase 6 — Livrée : audio 3D, vol FPV, cabines et événements urbains
+
+- **Audio 3D** (`src/audio/ambient.ts`). *Caméra → Audio 3D* active un contexte Web Audio avec neuf voix HRTF au maximum. L’écouteur suit la caméra active. Les sons synthétisés localement proviennent des quais, du wagon de tête, des néons et des places. Le grondement varie avec la vitesse radiale du train par rapport à la caméra. En mode Marche, un convolveur ajoute la réverbération de rue. Le son reste facultatif et le réglage `sound` suit les liens.
+- **Caméras immersives** (`src/ui/drone.ts`). Les modes *Vol FPV*, *Cabine du train* et *Cabine de barge* sont accessibles depuis *Caméra* et `⌘K`. Le drone répond à ZQSD/WASD, aux flèches ou au glisser pour viser, à Espace et X pour l’altitude, et à Maj pour accélérer. Des commandes tactiles sont disponibles sur écran tactile. Le drone freine avec inertie et glisse le long des obstacles. La préférence de mouvement réduit désactive le tangage et le roulis liés au pilotage. Échap ou *Quitter* rend la vue orbitale. Les cabines suivent la tête du train ou la première barge visible dès que l’époque et la ville les rendent disponibles.
+- **Événements** (`src/render/events.ts`, `traffic.ts`, `life.ts`). L’onglet *Temps* donne accès au marché, à la crue et à la panne ainsi qu’au mode automatique. La panne part du quartier industriel quand il existe, s’étend par distance et coupe l’émission des matériaux et des néons, ainsi que leur bourdonnement. La montée des eaux immobilise les voitures des axes submergés. Elles repartent à la décrue. Les jours de marché, les places construites se remplissent, les piétons convergent sur les rues proches et les barges rejoignent les points accessibles sur leur chenal.
+- **Périmètre technique**. Les collisions du drone réutilisent les volumes simplifiés de la marche, le relief, les tabliers et la surface de l’eau. Les quartiers électriques sont délimités par proximité de leur centre. Les cabines sont des points de vue temporaires. Les comportements s’appuient sur les données générées par la graine et les ressources de rendu existantes. En cabine de barge, l’eau et la vie sont rendues temporairement en mode Encre.
+- **Validation sur Mac Apple Silicon**. ESLint, TypeScript et les builds web et mono-fichier passent. Vitest passe avec 141 tests et un délai de 15 s après expiration du seuil de 5 s sur le test historique des variantes. Les 31 parcours Playwright passent en Chromium headless, dont les deux scénarios de la phase 6. La validation audio couvre l’activation du graphe HRTF, le déplacement de l’écouteur et la réverbération en mode Marche.
 
 ---
 

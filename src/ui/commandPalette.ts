@@ -14,6 +14,7 @@ export interface StudioCommand {
   label: string;
   group: string;
   keywords?: string;
+  aliases?: string[];
   run(): void;
 }
 
@@ -63,12 +64,12 @@ function normalize(value: string): string {
 }
 
 function includesAny(haystack: string, words: string[]): boolean {
-  return words.some((word) => haystack.includes(normalize(word)));
+  return words.some((word) => haystack.includes(` ${normalize(word)} `));
 }
 
 /** Extrait des réglages explicites d'une phrase. Les mots inconnus sont simplement ignorés. */
 export function interpretIntent(input: string): IntentResult {
-  const text = normalize(input);
+  const text = ` ${normalize(input)} `;
   const patch: IntentPatch = {};
   const matched: string[] = [];
 
@@ -169,7 +170,7 @@ export function searchCommands(commands: StudioCommand[], query: string): Studio
   if (terms.length === 0) return commands.slice(0, 12);
   return commands
     .map((command) => {
-      const source = normalize(`${command.label} ${command.group} ${command.keywords ?? ''}`);
+      const source = normalize([command.label, command.group, command.keywords, ...(command.aliases ?? [])].join(' '));
       const score = terms.reduce((sum, term) => sum + (source.startsWith(term) ? 3 : source.includes(term) ? 1 : -20), 0);
       return { command, score };
     })
@@ -278,8 +279,13 @@ export function setupCommandPalette(root: HTMLElement, options: PaletteOptions):
       render();
     } else if (event.key === 'Enter') {
       event.preventDefault();
+      const query = normalize(input.value);
+      const exact = commands.filter((command) =>
+        [command.label, ...(command.aliases ?? [])].some((label) => normalize(label) === query)
+      );
       const intent = interpretIntent(input.value);
-      if (intent.matched.length > 0) options.applyIntent(intent);
+      if (exact.length === 1) exact[0].run();
+      else if (intent.matched.length > 0) options.applyIntent(intent);
       else if (commands[active]) commands[active].run();
       else return;
       close();

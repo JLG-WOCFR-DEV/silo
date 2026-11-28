@@ -507,7 +507,7 @@ export class SceneKit {
     this.controls.update();
   }
 
-  setWalk(cam: THREE.PerspectiveCamera | null): void {
+  setPerspective(cam: THREE.PerspectiveCamera | null): void {
     this.stopFollow();
     this.flying = false;
     this.walkCam = cam;

@@ -3,6 +3,9 @@ import * as THREE from 'three';
 import type { CityEvent } from '../core/events';
 import type { RNG } from '../core/rng';
 import { STEP, WATER_LEVEL } from '../types';
+import type { DistrictSpot } from '../world/city';
+import type { Plaza } from '../world/market';
+import { DistrictPower } from './districtPower';
 
 const MAX_SPARKS = 3000;
 const MAX_LANTERNS = 120;
@@ -20,14 +23,8 @@ interface Spark {
   rocket: boolean;
 }
 
-interface Spot {
-  x: number;
-  y: number;
-  z: number;
-  r: number;
-}
-
 export class CityEvents {
+  readonly grid = new DistrictPower();
   readonly points: THREE.Points;
   readonly lanterns: THREE.InstancedMesh;
   private pos = new Float32Array(MAX_SPARKS * 3);
@@ -36,7 +33,9 @@ export class CityEvents {
   private cursor = 0;
   private wait = 0;
   private time = 0;
-  private spots: Spot[] = [];
+  private plazas: Plaza[] = [];
+  private openPlazas: Plaza[] = [];
+  private era = -1;
   private kind: CityEvent = 'none';
   private floodLevel = 0;
   private floodRise = 2;
@@ -98,11 +97,9 @@ export class CityEvents {
     return this.fogLevel;
   }
 
-  /** Éclairage public : 1 normal, 0 coupé, avec vacillement au début de la panne. */
+  /** Alimentation moyenne, pour les effets globaux uniquement. */
   get power(): number {
-    if (this.kind !== 'blackout') return 1;
-    if (this.darkT > 1.6) return 0;
-    return Math.sin(this.darkT * 34) > 0.1 ? 0.8 : 0.05;
+    return this.grid.average;
   }
 
   setHidden(v: boolean): void {
@@ -110,8 +107,11 @@ export class CityEvents {
   }
 
   /** Lieux de fête, et relief pour noyer environ un tiers des terres. */
-  attach(spots: Spot[], heights: Int16Array): void {
-    this.spots = spots;
+  attach(plazas: Plaza[], heights: Int16Array, districts: DistrictSpot[]): void {
+    this.plazas = plazas;
+    this.era = -1;
+    this.grid.attach(districts);
+    this.darkT = 0;
     const land = Array.from(heights).filter((h) => h >= WATER_LEVEL).sort((a, b) => a - b);
     const lvl = land[Math.floor(land.length * 0.3)] ?? WATER_LEVEL;
     this.floodRise = Math.min(5.5, (lvl + 1 - WATER_LEVEL) * STEP + 0.6);
@@ -121,13 +121,21 @@ export class CityEvents {
     if (kind === this.kind) return;
     this.kind = kind;
     this.darkT = 0;
+    this.grid.update(kind === 'blackout' ? 0 : null);
     this.wait = 0;
     if (kind !== 'fireworks') this.sparks.fill(null);
   }
 
-  update(dt: number): void {
+  update(dt: number, era = 0): void {
+    if (era !== this.era) {
+      this.openPlazas = this.plazas.filter((p) => !era || !p.year || p.year <= era);
+      this.era = era;
+    }
     this.time += dt;
-    this.darkT += dt;
+    // Un rafraîchissement des effets peut avancer la crue de 4 s d'un coup.
+    // Il doit quand même laisser voir le début de la cascade électrique.
+    this.darkT += Math.min(dt, 0.1);
+    if (this.kind === 'blackout') this.grid.update(this.darkT);
     const ease = Math.min(1, dt * 0.8);
     this.floodLevel += ((this.kind === 'flood' ? 1 : 0) - this.floodLevel) * ease;
     if (this.floodLevel < 0.002) this.floodLevel = 0;
@@ -202,13 +210,13 @@ export class CityEvents {
   }
 
   private stepLanterns(): void {
-    const on = this.kind === 'market' && !this.hidden && this.spots.length > 0;
+    const on = this.kind === 'market' && !this.hidden && this.openPlazas.length > 0;
     this.lanterns.visible = on;
     if (!on) return;
     for (let i = 0; i < MAX_LANTERNS; i++) {
-      const s = this.spots[i % this.spots.length];
+      const s = this.openPlazas[i % this.openPlazas.length];
       const a = i * 2.399963;
-      const r = s.r * Math.sqrt(((i * 0.618) % 1) * 0.9 + 0.1);
+      const r = Math.max(s.w, s.d) * 0.6 * Math.sqrt(((i * 0.618) % 1) * 0.9 + 0.1);
       this.dummy.position.set(
         s.x + Math.cos(a) * r,
         s.y + 3 + Math.sin(this.time * 1.3 + i) * 0.18 + (i % 5) * 0.6,

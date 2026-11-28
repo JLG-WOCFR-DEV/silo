@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeCompatible } from '../architecture/builder';
 import type { RNG } from '../core/rng';
+import { LAYER_YEAR } from '../core/era';
 import { CELL, HALF, STEP, WATER_LEVEL } from '../types';
 import type { Palette } from './palettes';
 import type { Run } from '../world/roadNetwork';
@@ -37,6 +38,12 @@ interface BargeLeg {
   side: number;
   phase: number;
   cv: ConvoyState;
+  market: MarketStop | null;
+}
+
+interface MarketStop {
+  plaza: Plaza;
+  u: number;
 }
 
 interface PedLeg {
@@ -54,6 +61,30 @@ interface PedLeg {
   cz: number;
   rx: number;
   rz: number;
+  plaza?: Plaza;
+  market?: MarketStop;
+  gathered?: boolean;
+}
+
+function marketStop(plazas: Plaza[], near: (plaza: Plaza) => { u: number; distance: number }): MarketStop | null {
+  let best: MarketStop | null = null;
+  let distance = 18;
+  for (const plaza of plazas) {
+    const candidate = near(plaza);
+    if (candidate.distance >= distance) continue;
+    distance = candidate.distance;
+    best = { plaza, u: candidate.u };
+  }
+  return best;
+}
+
+function laneStop(plazas: Plaza[], axis: 'x' | 'z', line: number, a: number, b: number): MarketStop | null {
+  return marketStop(plazas, (p) => {
+    const along = axis === 'x' ? p.x : p.z;
+    const across = axis === 'x' ? p.z : p.x;
+    const u = Math.max(0.03, Math.min(0.97, (along - a) / (b - a)));
+    return { u, distance: Math.hypot(a + u * (b - a) - along, (line + 0.5) * CELL - HALF - across) };
+  });
 }
 
 interface DroneFlight {
@@ -169,6 +200,33 @@ export class CityLife {
   private pedBusy = 1;
   private droneBusy = 1;
   private waterLift = 0;
+  private marketDay = false;
+  private era = 0;
+  private marketPeds = 0;
+  private marketBarges = 0;
+  private readonly bargeMatrix = new THREE.Matrix4();
+
+  setMarket(on: boolean, era: number): void {
+    this.marketDay = on;
+    this.era = era;
+  }
+
+  private plazaOpen(plaza: Plaza): boolean {
+    return !this.era || !plaza.year || plaza.year <= this.era;
+  }
+
+  get marketDebug(): { peds: number; barges: number } {
+    return { peds: this.marketPeds, barges: this.marketBarges };
+  }
+
+  /** Matrice monde de la première proue, dont l'axe avant est +X. */
+  bargeBow(out: THREE.Matrix4): boolean {
+    if (!this.barges.visible || this.barges.count === 0) return false;
+    this.barges.getMatrixAt(0, this.bargeMatrix);
+    this.barges.updateWorldMatrix(true, false);
+    out.multiplyMatrices(this.barges.matrixWorld, this.bargeMatrix);
+    return true;
+  }
 
   constructor(scene: THREE.Scene, rng: RNG) {
     this.rng = rng;
@@ -216,6 +274,10 @@ export class CityLife {
 
   get counts(): { barges: number; peds: number; drones: number } {
     return { barges: this.bargeLegs.length, peds: this.pedLegs.length, drones: this.flights.length };
+  }
+
+  get bargeCount(): number {
+    return this.bargeLegs.length;
   }
 
   /** Positions courantes des barges (tests / debug). */
@@ -270,7 +332,7 @@ export class CityLife {
   /** Nombre d'habitants visibles d'un type (les instances masquées sont exclues). */
   liveCount(kind: 'ped' | 'barge' | 'drone'): number {
     if (!this.enabled || this.hidden) return 0;
-    if (kind === 'barge') return this.bargeLegs.length;
+    if (kind === 'barge') return this.barges.visible ? this.bargeLegs.length : 0;
     if (kind === 'drone') return this.drones.count;
     const streets = this.pedLegs.filter((p) => p.mode === 'street').length;
     return Math.floor(streets * this.pedBusy);
@@ -373,18 +435,25 @@ export class CityLife {
       const speed = onPath ? this.rng.range(1.5, 2.6) : this.rng.range(0.35, 0.75);
       const side = this.rng.range(-0.28, 0.28);
       const phase = this.rng.next() * Math.PI * 2;
+      const a = lane ? lane.from * CELL - HALF + pad : 0;
+      const b = lane ? (lane.to + 1) * CELL - HALF - pad : 1;
+      const poly = this.poly;
+      const market = poly ? marketStop(plazas, (plaza) => {
+        const u = Math.max(0.03, Math.min(0.97, nearestU(poly, plaza.x, plaza.z)));
+        const point = samplePoly(poly, u);
+        return { u, distance: Math.hypot(point.x - plaza.x, point.z - plaza.z) };
+      }) : lane ? laneStop(plazas, lane.axis, lane.line, a, b) : null;
       for (let k = 0; k < size && this.bargeLegs.length < wantBarges; k++) {
         this.bargeLegs.push({
           axis: lane ? lane.axis : 'x',
           line: lane ? lane.line : 0,
-          a: lane ? lane.from * CELL - HALF + pad : 0,
-          b: lane ? (lane.to + 1) * CELL - HALF - pad : 1,
+          a, b,
           baseY: WATER_LEVEL * STEP - 0.18,
           k,
           speed,
           side,
           phase: phase + k * 0.8,
-          cv
+          cv, market
         });
       }
     }
@@ -396,12 +465,14 @@ export class CityLife {
     this.pedLegs = [];
     for (let i = 0; i < Math.min(nPeds, MAX_PEDS) && walkable.length > 0; i++) {
       const run = this.rng.pick(walkable);
+      const a = run.from * CELL - HALF;
+      const b = (run.to + 1) * CELL - HALF;
+      const market = laneStop(plazas, run.axis, run.line, a, b);
       this.pedLegs.push({
         mode: 'street',
         axis: run.axis,
         line: run.line,
-        a: run.from * CELL - HALF,
-        b: (run.to + 1) * CELL - HALF,
+        a, b,
         baseY: (run.level + 1) * STEP,
         t: this.rng.next(),
         speed: this.rng.range(0.5, 1.2),
@@ -410,7 +481,8 @@ export class CityLife {
         cx: 0,
         cz: 0,
         rx: 0,
-        rz: 0
+        rz: 0,
+        market: market ?? undefined
       });
     }
     for (const plaza of plazas) {
@@ -430,7 +502,9 @@ export class CityLife {
           cx: plaza.x,
           cz: plaza.z,
           rx: plaza.w * 0.36,
-          rz: plaza.d * 0.36
+          rz: plaza.d * 0.36,
+          plaza,
+          gathered: i >= 5
         });
       }
     }
@@ -502,28 +576,42 @@ export class CityLife {
   }
 
   update(dt: number): void {
+    this.marketPeds = 0;
+    this.marketBarges = 0;
     if (!this.enabled || this.hidden) {
       this.hideAll();
       return;
     }
     this.time += dt;
-    this.barges.visible = this.bargeLegs.length > 0;
-    this.cargo.visible = this.bargeLegs.length > 0;
+    const harbor = !this.era || this.era >= LAYER_YEAR.harbor;
+    const bargeCount = harbor ? this.bargeLegs.length : 0;
+    this.barges.visible = this.cargo.visible = this.wakes.visible = bargeCount > 0;
     this.peds.visible = this.pedLegs.length > 0;
     this.drones.visible = this.flights.length > 0;
     this.birds.visible = this.flock.length > 0;
 
-    for (let i = 0; i < this.bargeLegs.length; i++) {
+    for (let i = 0; i < bargeCount; i++) {
       const l = this.bargeLegs[i];
       const cv = l.cv;
       const len = this.poly ? this.poly.total : Math.max(1, l.b - l.a);
-      if (cv.wait > 0) {
+      const market = l.market;
+      const marketU = this.marketDay && market && this.plazaOpen(market.plaza) ? market.u : null;
+      if (l.k === 0 && marketU !== null) {
+        const delta = marketU - cv.u;
+        cv.wait = 0;
+        cv.atBerth = false;
+        cv.stopU = null;
+        if (Math.abs(delta) > 1e-5) {
+          cv.dir = delta > 0 ? 1 : -1;
+          cv.u += cv.dir * Math.min(Math.abs(delta), l.speed * dt / len);
+        }
+      } else if (l.k === 0 && cv.wait > 0) {
         cv.wait -= dt;
         if (cv.wait <= 0) {
           cv.wait = 0;
           cv.atBerth = false;
         }
-      } else {
+      } else if (l.k === 0) {
         cv.u += (cv.dir * l.speed * dt) / len;
         const reachedDock =
           cv.stopU !== null &&
@@ -545,7 +633,9 @@ export class CityLife {
       const gap = this.poly ? 2.1 / len : 0.16;
       const u = Math.min(1, Math.max(0, cv.u - l.k * gap * cv.dir));
       const bob = Math.sin(this.time * 0.9 + l.phase) * 0.035;
-      const docked = cv.wait > 0;
+      const atMarket = marketU !== null && Math.abs(marketU - cv.u) <= 1e-5;
+      if (atMarket) this.marketBarges++;
+      const docked = cv.wait > 0 || atMarket;
       const tilt = docked ? 0 : 0.02;
       let px: number;
       let pz: number;
@@ -554,16 +644,12 @@ export class CityLife {
       let fz: number;
       if (this.poly) {
         const s = samplePoly(this.poly, u);
-        const s2 = samplePoly(this.poly, Math.min(1, Math.max(0, u + 0.01 * cv.dir)));
-        const hx = (s2.x - s.x) * cv.dir;
-        const hz = (s2.z - s.z) * cv.dir;
-        yaw = Math.atan2(-hz, hx);
+        yaw = s.yaw + (cv.dir === -1 ? Math.PI : 0);
         const sideY = yaw;
         px = s.x + Math.sin(sideY) * l.side;
         pz = s.z + Math.cos(sideY) * l.side;
-        const hl = Math.hypot(hx, hz) || 1;
-        fx = hx / hl;
-        fz = hz / hl;
+        fx = Math.cos(yaw);
+        fz = -Math.sin(yaw);
       } else {
         const along = l.a + u * (l.b - l.a);
         const across = (l.line + 0.5) * CELL - HALF + l.side;
@@ -580,8 +666,8 @@ export class CityLife {
               ? 0
               : Math.PI
             : cv.dir === 1
-              ? Math.PI / 2
-              : -Math.PI / 2;
+              ? -Math.PI / 2
+              : Math.PI / 2;
         fx = l.axis === 'x' ? cv.dir : 0;
         fz = l.axis === 'z' ? cv.dir : 0;
       }
@@ -601,7 +687,7 @@ export class CityLife {
       this.dummy.scale.setScalar(1);
 
       const wi = i * 12;
-      const moving = cv.wait <= 0;
+      const moving = !docked;
       const wakeL = moving ? 0.45 + l.speed * 0.55 : 0.04;
       const wx = l.axis === 'x' || this.poly ? 0 : 1;
       const wz = l.axis === 'z' && !this.poly ? 0 : 1;
@@ -640,6 +726,9 @@ export class CityLife {
       if (l.mode === 'street') {
         show = streetI < streetCap;
         streetI++;
+      } else if (l.plaza) {
+        show = this.plazaOpen(l.plaza) && (this.marketDay || !l.gathered);
+        if (show && this.marketDay) this.marketPeds++;
       }
       this.dummy.scale.setScalar(show ? 1 : 0.0001);
       const sway = Math.sin(this.time * 7 + l.phase) * 0.015;
@@ -652,8 +741,14 @@ export class CityLife {
         this.dummy.position.set(x, l.baseY + 0.08, z);
         this.dummy.rotation.set(sway, ang + Math.PI / 2, 0);
       } else {
-        l.t += (l.speed * dt) / Math.max(1, l.b - l.a);
-        l.t = ((l.t % 2) + 2) % 2;
+        const stride = l.speed * dt / Math.max(1, l.b - l.a);
+        const stop = this.marketDay && l.market && this.plazaOpen(l.market.plaza) ? l.market.u : null;
+        if (stop !== null) {
+          const goal = l.t > 1 ? 2 - stop : stop;
+          l.t += Math.max(-stride, Math.min(stride, goal - l.t));
+        } else {
+          l.t = (l.t + stride) % 2;
+        }
         const back = l.t > 1;
         const u = back ? 2 - l.t : l.t;
         const along = l.a + u * (l.b - l.a);
@@ -735,8 +830,8 @@ export class CityLife {
   }
 }
 
-function berthWorld(berth: Berth, lanes: WaterLane[]): { x: number; z: number } | null {
-  const lane = lanes.find((l) => l.axis === berth.axis && l.line === berth.line);
+export function berthWorld(berth: Berth, lanes: WaterLane[]): { x: number; z: number } | null {
+  const lane = lanes.find((l) => l.axis === berth.axis && l.line === berth.line && l.to - l.from + 1 >= 4);
   if (!lane) return null;
   const a = lane.from * CELL - HALF + 1.1;
   const b = (lane.to + 1) * CELL - HALF - 1.1;

@@ -6,6 +6,7 @@ import type { Palette } from './palettes';
 import type { Run } from '../world/roadNetwork';
 import { runWorldLength } from '../world/roadNetwork';
 import type { RoofPad } from '../world/city';
+import type { DistrictPower } from './districtPower';
 
 const MAX_ADS = 18;
 const MAX_NEON = 72;
@@ -193,7 +194,7 @@ export class HoloField {
   private neonCount = 0;
   private lamps: THREE.PointLight[] = [];
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, private readonly power?: DistrictPower) {
     const tube = new THREE.BoxGeometry(1, 0.07, 0.07);
     const neonMat = new THREE.MeshBasicMaterial({
       color: 0x5cf4ff,
@@ -202,6 +203,7 @@ export class HoloField {
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
+    power?.install(neonMat, true);
     this.neon = new THREE.InstancedMesh(tube, neonMat, MAX_NEON);
     this.neon.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.neon.frustumCulled = false;
@@ -246,13 +248,21 @@ export class HoloField {
     return this.lamps.map((l) => l.intensity);
   }
 
+  audioPositions(): ReadonlyArray<THREE.Vector3> {
+    return this.ads.map((ad) => ad.sprite.position);
+  }
+
+  private localPower({ x, z }: THREE.Vector3): number {
+    return this.power?.at(x, z) ?? 1;
+  }
+
   private sync(): void {
     const on = this.enabled && !this.hidden && this.mix > 0.18;
     this.group.visible = on;
     const k = on && this.studio ? Math.max(0, this.mix - 0.18) / 0.82 : 0;
     for (let i = 0; i < this.lamps.length; i++) {
       const lamp = this.lamps[i];
-      lamp.intensity = this.ads[i] ? k * 2.6 : 0;
+      lamp.intensity = this.ads[i] ? k * 2.6 * this.localPower(lamp.position) : 0;
       lamp.visible = k > 0 && Boolean(this.ads[i]);
     }
   }
@@ -431,7 +441,7 @@ export class HoloField {
       const drop = glitching ? 0.25 + 0.4 * Math.abs(Math.sin(this.time * 40)) : 1;
       const pulse = 0.72 + 0.28 * (0.5 + 0.5 * Math.sin(this.time * 3.1 + ad.phase));
       const mat = ad.sprite.material as THREE.SpriteMaterial;
-      mat.opacity = m * pulse * drop;
+      mat.opacity = m * pulse * drop * this.localPower(ad.sprite.position);
       ad.sprite.position.y = ad.baseY + Math.sin(this.time * 1.4 + ad.phase) * 0.18;
       const squash = glitching ? 1.35 + Math.sin(this.time * 60) * 0.2 : 1;
       const s = ad.baseS * (0.96 + 0.04 * Math.sin(this.time * 2.2 + ad.phase));
@@ -439,7 +449,7 @@ export class HoloField {
     }
     for (let i = 0; i < this.glows.length; i++) {
       const mat = this.glows[i].material as THREE.MeshBasicMaterial;
-      mat.opacity = m * (0.08 + 0.12 * (0.5 + 0.5 * Math.sin(this.time * 2 + i)));
+      mat.opacity = m * (0.08 + 0.12 * (0.5 + 0.5 * Math.sin(this.time * 2 + i))) * this.localPower(this.glows[i].position);
     }
   }
 }

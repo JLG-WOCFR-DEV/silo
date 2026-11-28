@@ -382,6 +382,7 @@ export class CityGenerator {
           buckets.grow = [0.55, (maxLvl + 1) * STEP];
           buckets.era = spreadYear(seed, `market:${parcel.minX},${parcel.minZ}`, 1862, 1935);
           const plaza = buildMarket(buckets, parcel, rArch, maxLvl);
+          plaza.year = buckets.era;
           plazas.push(plaza);
           const marketYear = buckets.era;
           walkPads.push({ x: plaza.x, z: plaza.z, w: plaza.w, d: plaza.d, y: plaza.y + 0.13, year: marketYear });

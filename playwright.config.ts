@@ -8,7 +8,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5173',
     launchOptions: {
-      args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist']
+      args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
     }
   },
   webServer: {

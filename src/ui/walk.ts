@@ -28,7 +28,7 @@ export class WalkController {
     window.addEventListener(
       'keydown',
       (e) => {
-        if (!this.world || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (!this.world || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
         if (e.code === 'Escape') {
           e.stopImmediatePropagation();

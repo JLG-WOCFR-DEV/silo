@@ -15,12 +15,14 @@ async function open(page: Page, q: string): Promise<string[]> {
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.goto(`/?seed=PONT42${BASE}${q}`);
-  await page.waitForFunction(() => document.getElementById('veil')?.classList.contains('done'), undefined, { timeout: 90_000 });
+  await page.waitForFunction(() => document.getElementById('veil')?.classList.contains('done'), undefined, { timeout: 45_000 });
   return errors;
 }
 const modes = (page: Page): Promise<Modes> =>
   page.evaluate(() => (window as unknown as { __modes: () => Modes }).__modes());
 async function click(page: Page, folder: string, label: string): Promise<void> {
+  const tab = page.locator('.studio-bar').getByRole('button', { name: folder === 'CREATE' ? 'Prints' : 'Compose' });
+  if ((await tab.getAttribute('aria-expanded')) !== 'true') await tab.click();
   const title = page.locator('.lil-gui .title').filter({ hasText: new RegExp(`^${folder}$`) });
   if ((await title.getAttribute('aria-expanded')) === 'false') await title.click();
   await page.locator('.lil-gui .controller').filter({ has: page.getByText(label, { exact: true }) }).locator('button').click();
@@ -73,6 +75,7 @@ test('marche : avance au clavier et sort avec Échap', async ({ page }) => {
 
 test('suivi d’un train', async ({ page }) => {
   await open(page, '');
+  await page.locator('.studio-bar').getByRole('button', { name: 'Explore', exact: true }).click();
   await page.locator('.lil-gui .title').filter({ hasText: /^EXPLORE$/ }).click();
   const sel = page.locator('.lil-gui .controller').filter({ has: page.getByText('FOLLOW', { exact: true }) }).locator('select');
   await sel.selectOption({ label: 'TRAIN' });

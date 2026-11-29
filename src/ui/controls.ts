@@ -1,4 +1,5 @@
 /** Pupitre lil-gui : dossiers SEED / CITY / ATMOS / LIFE / VIEW, raccourcis clavier. */
+import { studioHud } from './studioHud';
 import GUI from 'lil-gui';
 import type { Controller } from 'lil-gui';
 import type { AppState } from '../core/state';
@@ -14,6 +15,7 @@ import type { PaletteId, StyleMode } from '../types';
 import { rollCityStyle } from '../architecture/styles';
 
 export interface GUIHandlers {
+  compareVariants(derive: () => void): Promise<{ a: string; b: string; first: number; second: number } | null>;
   regenerate(): void;
   paletteChanged(): void;
   skyChanged(): void;
@@ -92,15 +94,13 @@ const session = {
   surveillance: false,
   helpOpen: false,
   seedHistory: [] as Array<{ seed: string; style: StyleMode; variant: number }>,
-  histIndex: 0,
-  closed: null as boolean | null
+  histIndex: 0
 };
 
 let keyAbort: AbortController | null = null;
 
 export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): void {
   const copy = t();
-  const prevClosed = root.querySelector('.lil-gui')?.classList.contains('closed') ?? null;
   root.replaceChildren();
   keyAbort?.abort();
   keyAbort = new AbortController();
@@ -110,16 +110,9 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
     session.histIndex = 0;
   }
 
-  const mobile = window.matchMedia('(max-width: 700px)').matches;
-  const gui = new GUI({ container: root, title: copy.deck, width: mobile ? 220 : 264 });
-  const folded = prevClosed ?? session.closed ?? window.matchMedia('(max-width: 700px)').matches;
-  if (folded) gui.close();
-  session.closed = folded;
-  gui.domElement.querySelector('.title')?.addEventListener('click', () => {
-    requestAnimationFrame(() => {
-      session.closed = gui.domElement.classList.contains('closed');
-    });
-  });
+  const gui = new GUI({ container: root, title: copy.deck });
+  keyAbort.signal.addEventListener('abort', () => gui.destroy(), { once: true });
+  let refreshStudio = () => {};
 
   const api = {
     view: session.view,
@@ -164,6 +157,7 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
       h.regenerate();
     },
     derive() {
+      session.seedHistory[session.histIndex] = { seed: state.seed, style: state.style, variant: state.variant };
       session.seedHistory.splice(session.histIndex + 1);
       state.variant = (state.variant + 1) % 1000;
       session.seedHistory.push({ seed: state.seed, style: state.style, variant: state.variant });
@@ -520,8 +514,8 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
   });
 
   viewF.add(api, 'fit').name(copy.fit);
-  viewF.add(api, 'savePNG').name(copy.savePng);
-  const recBtn = viewF.add(api, 'recordVideo').name(copy.recWebm);
+  worksF.add(api, 'savePNG').name(copy.savePng);
+  const recBtn = worksF.add(api, 'recordVideo').name(copy.recWebm);
 
   if (webmSupported()) {
     viewF.add(api, 'cinema').name(copy.cinema).onChange((v: unknown) => {
@@ -585,7 +579,15 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
   worksF.close();
   viewF.close();
 
+  refreshStudio = studioHud(root, gui, [[seedF, exploreF], [cityF, lifeF], [timeF, atmosF], [viewF, gpuF], [worksF, printF]],
+    state, keyAbort.signal, () => h.compareVariants(api.derive), [
+      { label: state.lang === 'fr' ? 'Annuler la retouche' : 'Undo edit', run: h.editsUndo },
+      { label: state.lang === 'fr' ? 'Rétablir la retouche' : 'Redo edit', run: h.editsRedo },
+      { label: state.lang === 'fr' ? 'Réinitialiser la caméra' : 'Reset camera', run: api.resetView }
+    ]);
+
   function sync() {
+    refreshStudio();
     gui.controllersRecursive().forEach((c) => c.updateDisplay());
     focus.disable(!state.miniature);
     syncSectionControls();
@@ -603,7 +605,8 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (document.querySelector('dialog[open]') || (e.target instanceof Element && e.target.closest('input,textarea'))) return;
+      if (e.target instanceof HTMLSelectElement && ['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const k = e.key.toLowerCase();
         if (k === 'z' && !e.shiftKey) {

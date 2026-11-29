@@ -1,60 +1,32 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
-async function waitDrawn(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () => document.getElementById('veil')?.classList.contains('done'),
-    undefined,
-    { timeout: 45_000 }
-  );
-}
-
-test.describe.configure({ mode: 'serial' });
-test.setTimeout(120_000);
-
-test('dock Studio, intention locale, mode Expert et rideau A/B', async ({ page }) => {
+test('le studio applique une intention, compare deux variantes et change de langue', async ({ page }) => {
+  test.setTimeout(120_000);
   const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
-  });
-
-  await page.goto('/?seed=STUDIO5&lang=fr&density=minimal&detail=minimal&rotation=stopped');
-  await waitDrawn(page);
-
-  const dock = page.locator('.studio-dock');
-  await expect(dock).toBeVisible();
-  for (const label of ['Explorer', 'Composer', 'Temps', 'Caméra', 'Tirages']) {
-    await expect(dock.getByRole('button', { name: label, exact: true })).toBeVisible();
-  }
-  await expect(page.locator('#gui-root')).toBeHidden();
-
-  await dock.getByRole('button', { name: 'Composer', exact: true }).click();
-  await expect(page.locator('.palette-thumb')).toHaveCount(7);
-  await expect(page.locator('.studio-panel')).toContainText('Ambiances');
-
-  await page.keyboard.press('Meta+k');
-  await expect(page.locator('#command-palette')).toBeVisible();
-  await page.locator('#command-input').fill('arcologie sous la pluie la nuit encre rouge');
-  await page.locator('#command-input').press('Enter');
-  await waitDrawn(page);
-  await expect(page.locator('#command-palette')).toBeHidden();
+  page.on('pageerror', err => errors.push(err.message));
+  await page.goto('/?seed=PONT42&lang=fr&density=minimal&detail=minimal&rotation=stopped');
+  await expect(page.locator('#veil')).toHaveClass(/done/, { timeout: 45_000 });
+  await page.keyboard.press('Control+k');
+  const search = page.getByRole('searchbox');
+  await search.fill('arcologie sous la pluie la nuit encre rouge');
+  await search.press('Enter');
   await expect.poll(() => new URL(page.url()).searchParams.get('topology')).toBe('arcology');
-  await expect.poll(() => new URL(page.url()).searchParams.get('sky')).toBe('night');
-  await expect.poll(() => new URL(page.url()).searchParams.get('print')).toBe('ink');
-
-  await dock.getByRole('button', { name: 'Tirages', exact: true }).click();
-  await page.getByRole('button', { name: 'Comparer A/B', exact: true }).click();
-  await waitDrawn(page);
-  await expect(page.locator('#variant-compare')).toBeVisible();
-  await expect(page.locator('#variant-compare img')).toHaveAttribute('src', /^data:image\/png/);
-  await expect.poll(() => new URL(page.url()).searchParams.get('variant')).toBe('1');
-  await page.getByRole('button', { name: 'Fermer la comparaison' }).click();
-  await expect(page.locator('#variant-compare')).toBeHidden();
-
-  await dock.getByRole('button', { name: 'Explorer', exact: true }).click();
-  await page.locator('.studio-panel-head').getByRole('button', { name: 'Expert' }).click();
-  await expect(page.locator('#gui-root')).toBeVisible();
-  await expect(page.locator('.lil-gui .title').first()).toHaveText('PUPITRE');
+  await expect(page.locator('#veil')).toHaveClass(/done/);
+  expect(new URL(page.url()).searchParams.get('sky')).toBe('night');
+  expect(new URL(page.url()).searchParams.get('print')).toBe('ink');
+  await page.getByRole('button', { name: 'Composer', exact: true }).click();
+  await expect(page.locator('.studio-cards button[aria-pressed=true]').filter({ has: page.locator('[data-preview=arcology]') })).toBeVisible();
+  await page.getByRole('button', { name: 'Comparer A ↔ B' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('slider')).toBeVisible({ timeout: 45_000 });
+  await expect(dialog.getByRole('img')).toHaveCount(2);
+  expect(await dialog.locator('img').evaluateAll(imgs => imgs[0].src !== imgs[1].src)).toBe(true);
+  await dialog.getByRole('slider').fill('73');
+  await expect(dialog.locator('.comparison-frame')).toHaveCSS('--split', '73%');
+  await dialog.getByRole('button', { name: 'Fermer' }).click();
+  await page.keyboard.press('Control+k');
+  await search.fill('Langue EN');
+  await search.press('Enter');
+  await expect(page.locator('.studio-bar')).toContainText('Camera');
   expect(errors).toEqual([]);
 });

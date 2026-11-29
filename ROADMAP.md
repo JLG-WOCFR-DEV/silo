@@ -58,19 +58,16 @@ SILO n’est plus seulement contemplatif : chaque ville est directement sculptab
 
 ---
 
-## Feuille de route pour la suite (Phases 5 → 7)
+## Phase 5 — Studio, commandes hors ligne et comparaison de variantes
 
-### Phase 5 — Livrée : Interface Studio, Palette `⌘K` & Comparaison A↔B
-
-- **Dock Studio (`src/ui/studioHud.ts`)** : barre flottante basse à cinq onglets (*Explorer · Composer · Temps · Caméra · Tirages*), repliée par défaut. Les topologies ont des mini-cartes procédurales, les sept palettes montrent leurs quatre tons réels et les ambiances viennent de `looks.ts`. Les commandes principales de marche, sculpture, chronologie, caméra, Atlas, variantes et exports réutilisent les handlers des phases 1 à 4.
-- **Mode Expert** : `lil-gui` reste entièrement monté et devient visible avec le bouton *Expert*. Le paramètre `debug` l’ouvre aussi afin de préserver les anciens parcours de test et les outils de diagnostic.
-- **Palette locale `⌘K` (`src/ui/commandPalette.ts`)** : recherche clavier dans les actions, scènes, styles architecturaux, palettes, ambiances, topologies et vues. Le parseur FR/EN fonctionne par lexiques normalisés, sans appel réseau ni nouvelle dépendance. Par exemple, *« arcologie sous la pluie la nuit encre rouge »* règle la topologie, le ciel, la pluie, la palette, le filaire, le papier et le grade PRINT puis emprunte le chemin normal de régénération/synchronisation URL.
-- **Comparaison A↔B** : *Tirages → Comparer A/B* capture temporairement la variante A, dérive B avec la même graine et superpose A à la scène B derrière un rideau vertical accessible au clavier. La capture est libérée à la fermeture ; aucune seconde scène, passe de post-traitement ou cible WebGL permanente n’est créée.
-- **Accessibilité et adaptation** : cibles tactiles, états `aria-pressed`, focus visible, dialogue de commandes, échappement, réduction des mouvements et disposition mobile sont inclus. Les tests unitaires du parseur sont dans `src/ui/commandPalette.test.ts` et le parcours Studio dans `e2e/studio.spec.ts`.
-- **Validation Mac (28 novembre 2026)** : lint et typecheck passent ; les 135 tests Vitest passent avec un plafond de 15 s pour les générations lourdes ; le build Vite passe ; les 29 scénarios Playwright sont passés sur la campagne complète puis les reprises ciblées (dont chronologie, coupe/SVG, Atlas, GLB/STL, surfaces et Studio). Le seuil historique de 5 s de `npm run test` reste parfois trop court sur ce Mac pour `world/explore` ou `world/edits`, sans échec d’assertion ; la campagne validée a utilisé `vitest --testTimeout=15000` sans modifier ce seuil du projet.
-- **Limites connues** : A est une image du cadrage au moment de la comparaison ; caméra et cadrage restent donc volontairement bloqués derrière le rideau jusqu’à sa fermeture. La comparaison porte sur deux valeurs de `variant` consécutives et conserve B à la fermeture. Le parseur est intentionnellement borné à un vocabulaire FR/EN explicite : il n’essaie pas de deviner une consigne inconnue.
+- Le dock propose cinq onglets (*Explorer, Composer, Temps, Caméra, Tirages*). Un deuxième clic replie le panneau. Les contrôles techniques utilisent les composants existants de `lil-gui`. Les palettes, ambiances et topologies disposent de vignettes sélectionnables dans *Composer*.
+- `Ctrl+K` ou `⌘K` ouvre la recherche. Une commande sélectionne une scène ou un réglage, lance une action ou place le focus sur un champ. Le parseur local combine un vocabulaire français et anglais. Par exemple, « arcologie sous la pluie la nuit encre rouge » applique la topologie, la pluie, le ciel, le tirage et la palette Signal.
+- En vue orbitale, *Composer → Comparer A ↔ B* capture la variante courante et dérive la suivante sur la même graine. Le rideau se déplace à la souris, au toucher ou au clavier. Fermer la comparaison conserve B. La variante A reste accessible via la graine précédente.
+- Le parseur est testé dans `src/ui/commandPalette.test.ts`. Le parcours navigateur se trouve dans `e2e/studio.spec.ts`.
 
 ---
+
+## Feuille de route pour la suite (phases 6 et 7)
 
 ### Phase 6 — Immersion : Audio 3D spatialisé, Drone FPV & Causalité urbaine
 - **Audio 3D HRTF** (`src/audio/ambient.ts`) :

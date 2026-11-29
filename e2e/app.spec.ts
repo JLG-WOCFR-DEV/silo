@@ -83,6 +83,7 @@ test('FPS counter toggles from GUI and URL param', async ({ page }) => {
   await page.goto('/?seed=FPSTEST&debug&lang=en');
   await waitDrawn(page);
   await expect(page.locator('#fps')).toBeHidden();
+  await page.locator('.studio-bar').getByRole('button', { name: 'Camera', exact: true }).click();
   // Le contrôle vit dans le dossier VIEW, fermé au démarrage.
   await page.locator('.lil-gui .title').filter({ hasText: /^VIEW$/ }).first().click();
   const ctrl = page.locator('.lil-gui .controller', { hasText: 'FPS COUNTER' }).locator('input');
@@ -93,6 +94,7 @@ test('FPS counter toggles from GUI and URL param', async ({ page }) => {
 test('french UI labels when lang=fr', async ({ page }) => {
   await page.goto('/?seed=FRUI11&debug&lang=fr');
   await waitDrawn(page);
+  await page.locator('.studio-bar').getByRole('button', { name: 'Explorer', exact: true }).click();
   await expect(page.locator('.lil-gui .title').first()).toHaveText('PUPITRE');
   await expect(page.locator('.lil-gui .controller .name', { hasText: 'GRAINE' }).first()).toBeVisible();
 });
@@ -100,6 +102,7 @@ test('french UI labels when lang=fr', async ({ page }) => {
 test('PRINT grade from URL enables the cheap pass', async ({ page }) => {
   await page.goto('/?seed=PRINT1&debug&print=heat&lang=en');
   await waitDrawn(page);
+  await page.locator('.studio-bar').getByRole('button', { name: 'Prints', exact: true }).click();
   await expect(page.locator('.lil-gui .title', { hasText: 'PRINT' })).toBeVisible();
   const kit = await page.evaluate(() =>
     (window as unknown as Record<string, () => Record<string, unknown>>).__kit()
@@ -112,7 +115,9 @@ test('minimap, hour and look land in the UI', async ({ page }) => {
   await waitDrawn(page);
   await expect(page.locator('#minimap')).toBeVisible();
   await expect(page.locator('#minimap-legend [data-leg="water"] span')).toHaveText('WATER');
+  await page.locator('.studio-bar').getByRole('button', { name: 'Compose', exact: true }).click();
   await expect(page.locator('.lil-gui .controller .name', { hasText: 'LOOK' })).toBeVisible();
+  await page.locator('.studio-bar').getByRole('button', { name: 'Time', exact: true }).click();
   await expect(page.locator('.lil-gui .controller .name', { hasText: 'HOUR' })).toBeVisible();
   const probe = await page.evaluate(() => {
     const fn = (window as unknown as Record<string, () => Record<string, unknown>>).__city;

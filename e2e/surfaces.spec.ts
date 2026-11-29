@@ -37,16 +37,19 @@ test('renders the glass, rain and miniature shaders together with a section', as
   });
   expect(pixels).toBeGreaterThan(32);
 
+  await page.locator('.studio-bar').getByRole('button', { name: 'Prints', exact: true }).click();
   const focus = page.getByLabel('FOCUS HEIGHT', { exact: true });
   await expect(focus).toHaveValue('0.68');
   await focus.fill('0.63');
   await focus.press('Enter');
+  await page.locator('.studio-bar').getByRole('button', { name: 'Time', exact: true }).click();
   await page.getByLabel('GLASS INTERIORS', { exact: true }).uncheck();
   await page.getByLabel('WET SURFACES', { exact: true }).uncheck();
   const url = new URL(page.url());
   expect(url.searchParams.get('miniatureFocus')).toBe('0.63');
   expect(url.searchParams.get('interiors')).toBe('0');
   expect(url.searchParams.get('wetSurfaces')).toBe('0');
+  await page.locator('.studio-bar').getByRole('button', { name: 'Prints', exact: true }).click();
   await page.getByLabel('MINIATURE', { exact: true }).uncheck();
   expect(await grade()).toMatchObject({ miniatureActive: false, printActive: true });
   expect(errors).toEqual([]);

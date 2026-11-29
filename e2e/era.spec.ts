@@ -36,6 +36,7 @@ test('une année dans le lien : ville partielle, tampon et pupitre', async ({ pa
 
 test('le pupitre coupe la chronologie et la retire du lien', async ({ page }) => {
   const errors = await open(page, '&era=1960');
+  await page.locator('.studio-bar').getByRole('button', { name: 'Temps', exact: true }).click();
   const title = page.locator('.lil-gui .title').filter({ hasText: /^CHRONOLOGIE$/ });
   if ((await title.getAttribute('aria-expanded')) === 'false') await title.click();
   await page.locator('.lil-gui .controller').filter({ has: page.getByText('CHRONOLOGIE 1850–2150', { exact: true }) })

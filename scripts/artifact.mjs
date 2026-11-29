@@ -10,5 +10,5 @@ const style = html.match(/<style>[\s\S]*?<\/style>/)[0];
 const body = html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1];
 writeFileSync(
   new URL('silo.html', dir),
-  `<title>SILO</title>\n${style}\n<style>html,body{height:100%}#bcard,#atlas{color-scheme:light dark}</style>\n${body}\n<script type="module">\n${js}\n</script>\n`
+  `<meta name="viewport" content="width=device-width,initial-scale=1"><title>SILO</title>\n${style}\n<style>html,body{height:100%}#bcard,#atlas{color-scheme:light dark}</style>\n${body}\n<script type="module">\n${js}\n</script>\n`
 );

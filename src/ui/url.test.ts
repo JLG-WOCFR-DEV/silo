@@ -274,3 +274,21 @@ describe('chronologie dans le lien', () => {
     expect(new URLSearchParams(location.search).has('era')).toBe(false);
   });
 });
+
+describe('parcours de caméra', () => {
+  it('restaure les trois cadrages et traverse le méridien par le chemin court', async () => {
+    const { decodeCameraPath, sampleCameraPath } = await import('./url');
+    const raw = '12~170_30_1_0_4_0~-170_40_2_2_6_4~0_45_1_0_4_0';
+    const state = defaultState();
+    state.cameraPath = raw;
+    syncUrl(state);
+    const restored = defaultState();
+    applyUrlState(restored);
+    expect(restored.cameraPath).toBe(raw);
+    const path = decodeCameraPath(restored.cameraPath);
+    expect(sampleCameraPath(path, 3)?.az).toBe(180);
+    expect(sampleCameraPath(path, 6)).toEqual(path.views[1]);
+    expect(sampleCameraPath(path, 20)).toEqual(path.views[2]);
+    expect(decodeCameraPath('2~broken').views).toEqual([]);
+  });
+});

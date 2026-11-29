@@ -1,4 +1,5 @@
 import type {
+  GridSize,
   DensityMode,
   DetailMode,
   LookId,
@@ -24,6 +25,9 @@ import { randomSeedString } from './rng';
 /** Réglages de génération et d'affichage, synchronisés avec l'URL. */
 export interface AppState {
   seed: string;
+  gridSize: GridSize;
+  cameraPath: string;
+  map: string;
   /** Tirage d'architecture : 0 = original ; terrain et routes ne changent pas. */
   variant: number;
   event: EventMode;
@@ -88,6 +92,9 @@ export interface AppState {
 export function defaultState(): AppState {
   return {
     seed: randomSeedString(),
+    gridSize: 44,
+    cameraPath: '',
+    map: '',
     variant: 0,
     event: 'none',
     style: 'auto',

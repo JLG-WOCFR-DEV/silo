@@ -48,12 +48,20 @@ export function visitTriangles(
   const a = new THREE.Vector3(), b = a.clone(), c = a.clone();
   const first = g.drawRange.start;
   const end = Math.min(first + g.drawRange.count, index?.count ?? pos.count);
-  for (let i = first; i + 2 < end; i += 3) {
-    if (era && !bornAt(era, index ? index.getX(i) : i)) continue;
-    a.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
-    b.fromBufferAttribute(pos, index ? index.getX(i + 1) : i + 1).applyMatrix4(mesh.matrixWorld);
-    c.fromBufferAttribute(pos, index ? index.getX(i + 2) : i + 2).applyMatrix4(mesh.matrixWorld);
-    visit(a, b, c);
+  const instance = mesh instanceof THREE.InstancedMesh ? mesh : null;
+  const world = new THREE.Matrix4();
+  for (let k = 0; k < (instance?.count ?? 1); k++) {
+    if (instance) {
+      instance.getMatrixAt(k, world);
+      world.premultiply(mesh.matrixWorld);
+    } else world.copy(mesh.matrixWorld);
+    for (let i = first; i + 2 < end; i += 3) {
+      if (era && !bornAt(era, index ? index.getX(i) : i)) continue;
+      a.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(world);
+      b.fromBufferAttribute(pos, index ? index.getX(i + 1) : i + 1).applyMatrix4(world);
+      c.fromBufferAttribute(pos, index ? index.getX(i + 2) : i + 2).applyMatrix4(world);
+      visit(a, b, c);
+    }
   }
 }
 
@@ -124,8 +132,9 @@ export function sliceMeshes(meshes: readonly THREE.Mesh[], plane: THREE.Plane): 
   };
   const box = new THREE.Box3();
   for (const mesh of meshes) {
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    const bounds = mesh.geometry.boundingBox;
+    const bounded = mesh instanceof THREE.InstancedMesh ? mesh : mesh.geometry;
+    if (!bounded.boundingBox) bounded.computeBoundingBox();
+    const bounds = bounded.boundingBox;
     if (!bounds) continue;
     box.copy(bounds).applyMatrix4(mesh.matrixWorld);
     if (coord <= box.min[axis] || coord >= box.max[axis]) continue;

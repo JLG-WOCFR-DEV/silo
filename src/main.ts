@@ -18,16 +18,18 @@ import { AmbientAudio } from './audio/ambient';
 import { Zeppelin } from './render/air';
 import { PaperOverlay } from './render/paper';
 import { labelInkColor } from './render/labels';
+import CityWorker from './world/worker?worker&inline';
+import { unpackCity, type CityPacket } from './world/cityTransfer';
 import { CityGenerator } from './world/city';
 import type { CityModel } from './world/city';
-import { CELL, HALF } from './types';
+import { CELL, HALF, GRID, setGrid } from './types';
 import { updateTrain } from './world/rail';
 import { updateCranes } from './world/harbor';
 import { buildSiloShell } from './world/siloShell';
 import { setupGUI } from './ui/controls';
 import type { GUIHandlers } from './ui/controls';
 import { savePNG } from './ui/exportPng';
-import { applyBootState, shareLink, syncUrl } from './ui/url';
+import { sampleCameraPath, type CameraPath, applyBootState, shareLink, syncUrl } from './ui/url';
 import { getQuery, onExternalQuery, setQuery } from './ui/host';
 import { readCam, dropCam, shareQuery } from './ui/url';
 import { guiBridge } from './ui/controls';
@@ -84,6 +86,7 @@ const minimapEl = document.getElementById('minimap') as HTMLCanvasElement | null
 
 const state = defaultState();
 applyBootState(state);
+setGrid(state.gridSize);
 if (!new URLSearchParams(getQuery()).has('lang')) state.lang = browserLang();
 setActiveLang(state.lang);
 
@@ -156,7 +159,19 @@ const mount = new THREE.Matrix4();
 const trainAudioPosition = new THREE.Vector3();
 let waterHeight = WATER_LEVEL * STEP - 0.28;
 const initialCam = readCam();
-sceneKit.onInteract = dropCam;
+let pathRun: { path: CameraPath; start: number; last: number; frames: number[]; triangles: number; calls: number; autoReset: boolean } | null = null;
+let pathReport = '';
+let measuredPath = '';
+let pathPosition = 0;
+
+function stopCameraPath(): void {
+  if (!pathRun) return;
+  sceneKit.renderer.info.autoReset = pathRun.autoReset;
+  pathRun = null;
+  studioHudBridge.refresh();
+}
+
+sceneKit.onInteract = () => { stopCameraPath(); dropCam(); };
 sceneKit.onFollowEnd = () => guiBridge.resetModes('follow');
 const highlight = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color('#ff4300'));
 highlight.visible = false;
@@ -176,7 +191,9 @@ let shownEra = -1;
 let stackCount = -1;
 const eraStamp = document.getElementById('era-stamp');
 let building = false;
-let pendingRegen = false;
+let generation = 0;
+let worker: Worker | null = null;
+let generatedByWorker = false;
 let shellGroup: THREE.Group | null = null;
 
 const SHELL_BG = new THREE.Color('#0e0c0b');
@@ -185,6 +202,7 @@ const SHELL_AMBER = new THREE.Color('#ffc07a');
 function ensureShell(): void {
   if (!shellGroup) {
     shellGroup = buildSiloShell().group;
+    shellGroup.scale.set(GRID / 44, 1, GRID / 44);
     shellGroup.visible = state.shell;
     sceneKit.scene.add(shellGroup);
   }
@@ -427,22 +445,45 @@ function regenerate(): void {
   // L'intention est partageable immédiatement, même si une reconstruction lourde est déjà en file.
   syncUrl(state);
   studioHudBridge.refresh();
-  if (building) {
-    pendingRegen = true;
-    return;
-  }
+  stopCameraPath();
+  pathReport = '';
+  const request = ++generation;
+  worker?.terminate();
+  worker = null;
+  const requested = { ...state };
   leaveImmersion();
   building = true;
+  veilLabel.title = '';
   veilLabel.textContent = t().drawing;
+  veil.classList.toggle('rebuilding', Boolean(current));
   veil.classList.remove('done');
 
-  setTimeout(() => {
+  function fail(error: unknown): void {
+    building = false;
+    veilLabel.title = String(error);
+    veilLabel.textContent = state.lang === 'fr' ? 'Échec de la génération' : 'City generation failed';
+    setTimeout(() => { if (generation === request) veil.classList.add('done'); }, 2400);
+  }
+
+  function install(packet?: CityPacket): void {
+    if (request !== generation) return;
     const previous = current;
+    const oldSize = GRID;
+    setGrid(requested.gridSize);
+    try {
+      current = packet ? unpackCity(packet, kit) : generator.build(requested);
+      generatedByWorker = Boolean(packet);
+    } catch (error) {
+      setGrid(oldSize);
+      fail(error);
+      return;
+    }
     if (state.edits !== editHistory.current) editHistory.reset(state.edits);
     stopConstruction();
     closeCard();
     sceneKit.stopFollow();
-    current = generator.build(state);
+    shellGroup?.scale.set(GRID / 44, 1, GRID / 44);
+    if ((oldSize !== GRID || (!previous && GRID !== 44)) && !readCam()) sceneKit.fitTo(current.group);
     zeppelin.reseed(createRng(state.seed, 'air'));
     sceneKit.scene.add(current.group);
     if (previous) {
@@ -520,17 +561,38 @@ function regenerate(): void {
 
     veil.classList.add('done');
     building = false;
-    if (pendingRegen) {
-      pendingRegen = false;
-      regenerate();
-      return;
-    }
-
     setTimeout(() => {
       if (current && performance.now() - current.born > 800) {
         current.group.scale.setScalar(1);
       }
     }, 950);
+  }
+
+  setTimeout(() => {
+    if (request !== generation) return;
+    try {
+      worker = new CityWorker();
+      worker.onmessage = ({ data }: MessageEvent<{ packet?: CityPacket; error?: string }>) => {
+        if (request !== generation) return;
+        worker?.terminate();
+        worker = null;
+        if (data.packet) install(data.packet);
+        else fail(data.error);
+      };
+      worker.onerror = (event) => {
+        if (request !== generation) return;
+        event.preventDefault();
+        worker?.terminate();
+        worker = null;
+        // Certains hôtes interdisent les workers blob via leur CSP.
+        install();
+      };
+      worker.postMessage(requested);
+    } catch {
+      worker?.terminate();
+      worker = null;
+      install();
+    }
   }, 40);
 }
 
@@ -1558,6 +1620,31 @@ function bindGUI(): void {
   };
   setupGUI(guiRoot, state, handlers);
   setupStudioHud(studioRoot, commandRoot, compareRoot, state, handlers, {
+    view: () => sceneKit.getView(),
+    position: () => pathPosition,
+    seek: (path, seconds) => {
+      const view = sampleCameraPath(path, seconds);
+      if (view && sceneKit.getView()) {
+        sceneKit.setCinema(false);
+        sceneKit.stopFollow();
+        pathPosition = seconds;
+        sceneKit.setView(view);
+      }
+    },
+    playing: () => Boolean(pathRun),
+    report: () => state.cameraPath === measuredPath ? pathReport : '',
+    stop: stopCameraPath,
+    play: path => {
+      if (building || !sceneKit.getView() || path.views.length < 2) return;
+      sceneKit.setCinema(false);
+      sceneKit.stopFollow();
+      sceneKit.setView(path.views[0]);
+      pathReport = '';
+      pathPosition = 0;
+      pathRun = { path, start: 0, last: 0, frames: [], triangles: 0, calls: 0,
+        autoReset: sceneKit.renderer.info.autoReset };
+      sceneKit.renderer.info.autoReset = false;
+    },
     capture: () => {
       leaveImmersion();
       sceneKit.render();
@@ -1592,6 +1679,7 @@ const EASE_C3 = EASE_C1 + 1;
 function animate(): void {
   requestAnimationFrame(animate);
   clock.update();
+  if (building) return;
   const raw = clock.getDelta();
   const dt = Math.min(raw, 0.05);
 
@@ -1616,7 +1704,7 @@ function animate(): void {
     }
   }
 
-  if (current && !building) sceneKit.adapt(raw);
+  if (!pathRun && current) sceneKit.adapt(raw);
   sceneKit.update();
   // Temps réel : la durée du chantier doit coller à celle de la vidéo, même à bas FPS.
   if (construction.update(Math.min(raw, 0.5))) endConstruction();
@@ -1664,8 +1752,40 @@ function animate(): void {
   tintLabels();
   syncSection();
   stepImmersion(dt);
+  const run = pathRun;
+  const now = performance.now();
+  if (run && (!sceneKit.getView() || sceneKit.cinemaActive || document.hidden)) stopCameraPath();
+  if (run && pathRun) {
+    if (!run.start) run.start = now;
+    if (run.last) run.frames.push(now - run.last);
+    run.last = now;
+    const position = Math.min(run.path.duration, (now - run.start) / 1000);
+    const displayed = Math.floor(position * 10) / 10;
+    if (displayed !== pathPosition) {
+      pathPosition = displayed;
+      const slider = studioRoot.querySelector<HTMLInputElement>('[data-path-seek]');
+      const output = studioRoot.querySelector('[data-path-time]');
+      if (slider) slider.value = String(displayed);
+      if (output) output.textContent = `${displayed} s`;
+    }
+    const view = sampleCameraPath(run.path, position);
+    if (view) sceneKit.setView(view);
+    sceneKit.renderer.info.reset();
+  }
   sceneKit.render();
   if (state.paper) paper.render(sceneKit.renderer, sky.nightMix, state.wireframe === 'ink', dt);
+  if (run && pathRun) {
+    const info = sceneKit.renderer.info.render;
+    run.triangles = Math.max(run.triangles, info.triangles);
+    run.calls = Math.max(run.calls, info.calls);
+    if (now - run.start >= run.path.duration * 1000) {
+      run.frames.sort((a,b) => a-b);
+      const p95 = run.frames[Math.ceil(run.frames.length * 0.95) - 1];
+      measuredPath = state.cameraPath;
+      pathReport = `p95 ${p95.toFixed(1)} ms · ${run.triangles} triangles max · ${run.calls} ${state.lang === 'fr' ? 'appels max' : 'calls max'}`;
+      stopCameraPath();
+    }
+  }
   document.body.classList.toggle('night', sky.nightMix > 0.5);
   ambience.setNight(sky.nightMix);
   if (ambience.active) {
@@ -1736,6 +1856,9 @@ if (state.fps) fpsEl.classList.add('open');
 
 if (new URLSearchParams(getQuery()).has('debug')) {
   (window as unknown as Record<string, unknown>).__city = () => ({
+    gridSize: GRID, generatedByWorker,
+    mapWater: current?.minimapWater.reduce((a,b) => a+b, 0),
+    mapRoads: current?.minimapRoads.reduce((a,b) => a+b, 0),
     children: current?.group.children.length,
     labels: current?.labels.length,
     quays: current?.quays,

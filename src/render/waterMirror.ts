@@ -8,7 +8,7 @@ export class WaterMirror {
 
   constructor(scene: THREE.Scene) {
     const span = GRID * CELL;
-    const geo = new THREE.PlaneGeometry(span, span);
+    const geo = new THREE.PlaneGeometry(1, 1);
     this.mesh = new Reflector(geo, {
       clipBias: 0.004,
       textureWidth: 256,
@@ -16,6 +16,8 @@ export class WaterMirror {
       color: 0x6a7c88,
       multisample: 0
     });
+    this.mesh.scale.set(span, span, 1);
+    this.mesh.userData.persistent = true;
     this.mesh.rotateX(-Math.PI / 2);
     this.mesh.position.y = WATER_LEVEL * STEP - 0.24;
     this.mesh.userData.water = true;
@@ -24,6 +26,7 @@ export class WaterMirror {
   }
 
   attach(parent: THREE.Object3D): void {
+    this.mesh.scale.set(GRID * CELL, GRID * CELL, 1);
     if (this.mesh.parent !== parent) parent.add(this.mesh);
   }
 

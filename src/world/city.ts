@@ -6,12 +6,13 @@ import { createNoise2D } from 'simplex-noise';
 import { createRng } from '../core/rng';
 import type { RNG } from '../core/rng';
 import type { AppState } from '../core/state';
-import { BASE_DEPTH, CELL, FLOOR_H, GRID, HALF, STEP, WATER_LEVEL } from '../types';
+import { BASE_DEPTH, CELL, FLOOR_H, GRID, HALF, setGrid, STEP, WATER_LEVEL } from '../types';
 import type { District } from '../types';
 import { LAYER_YEAR, parcelYear, spreadYear, volumeYear } from '../core/era';
 import { GeoBuckets, box, cyl, tree } from '../architecture/builder';
 import { maxFloorsFor, pickStyleId, STYLES } from '../architecture/styles';
 import type { MaterialKit } from '../render/palettes';
+import { footprintParcels, importedSite } from './osmImport';
 import { zoneParcel } from './districts';
 import { composePlot } from './massing';
 import { findLandBlocks, subdivide } from './parcels';
@@ -236,10 +237,11 @@ export function edgeTags(src: THREE.BufferGeometry, edges: THREE.BufferGeometry)
 }
 
 export class CityGenerator {
-  constructor(private kit: MaterialKit) {}
+  constructor(private kit: MaterialKit, private label = makeLabel) {}
 
   /** Assemble une ville complète à partir de l'état (graine, densité, options). */
   build(state: AppState): CityModel {
+    setGrid(state.gridSize);
     const seed = state.seed;
     const rTer = createRng(seed, 'terrain');
     const rRoad = createRng(seed, 'roads');
@@ -251,7 +253,8 @@ export class CityGenerator {
     const rShade = createRng(seed, 'shade');
     const rJit = createRng(seed, 'jitter');
 
-    const site = planTopologySite(
+    const imported = state.map ? importedSite(state.map, GRID) : null;
+    const site = imported ?? planTopologySite(
       state.topology,
       state.terrain,
       state.rivers,
@@ -295,10 +298,10 @@ export class CityGenerator {
       this.kit.mat('water'),
       metro?.skip
     );
-    if (terrain.land) {
-      terrain.land.userData.solid = true;
-      terrain.land.userData.terrain = true;
-      group.add(terrain.land);
+    for (const land of terrain.land ? [terrain.land] : terrain.tiles) {
+      land.userData.solid = true;
+      land.userData.terrain = true;
+      group.add(land);
     }
     terrain.water.userData.solid = true;
     group.add(terrain.water);
@@ -317,7 +320,11 @@ export class CityGenerator {
 
     const zoneNoise = createNoise2D(() => rZone.next());
     const waterLanes = planWaterLanes(heights);
-    const blocks = findLandBlocks(heights, plan.mask);
+    const footprints = imported?.footprints;
+    const hasFootprints = footprints?.some(Boolean);
+    const blocks = footprints && hasFootprints
+      ? footprintParcels(footprints.map((v, i) => heights[i] >= WATER_LEVEL && !plan.mask[i] && !metro?.skip.has(i) ? v : 0), GRID)
+      : findLandBlocks(heights, plan.mask);
     const maxDim = state.density === 'minimal' ? 7 : state.density === 'moderate' ? 5 : 4;
     const detail = state.detail === 'minimal' ? 0 : state.detail === 'moderate' ? 1 : 2;
 
@@ -344,14 +351,14 @@ export class CityGenerator {
     };
 
     for (const block of blocks) {
-      for (const parcel of subdivide(block, maxDim, rPar)) {
+      for (const parcel of (hasFootprints ? [block] : subdivide(block, maxDim, rPar))) {
         for (const c of parcel.cells) builtCells.add(`${c.x},${c.z}`);
         const baseDistrict = zoneParcel(parcel, rPar, zoneNoise);
         const topoDistrict =
           state.topology === 'grid'
             ? null
             : zoneTopologyParcel(state.topology, parcel, rPar, site.radialCenter);
-        const district = zoneOverrideForParcel(parcel, edits) ?? topoDistrict ?? baseDistrict;
+        const district = zoneOverrideForParcel(parcel, edits) ?? topoDistrict ?? (hasFootprints && baseDistrict === 'park' ? 'low' : baseDistrict);
 
         const settled = parcelYear(seed, state.variant, parcel.minX, parcel.minZ, district);
         buckets.era = settled;
@@ -359,7 +366,7 @@ export class CityGenerator {
           if (state.greenery) plantGrove(buckets, parcel, heights, rArch, detail);
           continue;
         }
-        if (parcel.cells.length < 3) {
+        if (!hasFootprints && parcel.cells.length < 3) {
           if (state.greenery && rArch.chance(detail > 0 ? 0.7 : 0.4)) {
             plantGrove(buckets, parcel, heights, rArch, detail, 1);
           }
@@ -374,7 +381,7 @@ export class CityGenerator {
         if (maxLvl < 1) continue;
 
         if (
-          plazas.length < wantMarkets &&
+          !hasFootprints && plazas.length < wantMarkets &&
           district !== 'industry' &&
           parcel.cells.length >= 6 &&
           rArch.chance(plazas.length === 0 ? 0.34 : 0.1)
@@ -712,7 +719,7 @@ export class CityGenerator {
           );
         }
 
-        const label = makeLabel(((alongX ? s.w : s.d) * 3).toFixed(1), 1.15);
+        const label = this.label(((alongX ? s.w : s.d) * 3).toFixed(1), 1.15);
         label.position.set((Ap[0] + Bp[0]) / 2, s.y + 0.85, (Ap[2] + Bp[2]) / 2);
         label.userData.edges = true;
         label.userData.annotation = true;
@@ -731,7 +738,7 @@ export class CityGenerator {
           }
           for (let k = 0; k < 20; k++) push(cpts[k], cpts[k + 1]);
           push([cx2, topY, cz2], [s.x + s.w * 0.55, topY + 1.6, s.z - s.d * 0.55]);
-          const letter = makeLabel(String.fromCharCode(65 + idx), 1.5);
+          const letter = this.label(String.fromCharCode(65 + idx), 1.5);
           letter.position.set(s.x + s.w * 0.55 + 1.1, topY + 2.1, s.z - s.d * 0.55);
           letter.userData.edges = true;
           letter.userData.annotation = true;
@@ -763,7 +770,7 @@ export class CityGenerator {
       const title = districtTitle(id, rName);
       const x = s.x / s.n;
       const z = s.z / s.n;
-      const plate = makeLabel(title, 1.85);
+      const plate = this.label(title, 1.85);
       plate.position.set(x, s.y + 3.4, z);
       plate.userData.districtLabel = true;
       plate.visible = true;
@@ -772,7 +779,7 @@ export class CityGenerator {
       districts.push({ id, title, x, y: s.y * 0.45 + 4, z });
     }
     for (const p of plazas) {
-      const plate = makeLabel(marketTitle(rName), 1.5);
+      const plate = this.label(marketTitle(rName), 1.5);
       plate.position.set(p.x, p.y + 2.5, p.z);
       plate.userData.districtLabel = true;
       plate.visible = true;
@@ -841,18 +848,7 @@ export class CityGenerator {
       heights,
       water: terrain.water,
       born: performance.now(),
-      dispose() {
-        group.traverse((o) => {
-          if (o.userData.labelSprite) {
-            const m = (o as THREE.Sprite).material;
-            m.map?.dispose();
-            m.dispose();
-            return;
-          }
-          const isGeo = o instanceof THREE.Mesh || o instanceof THREE.LineSegments;
-          if (isGeo && !o.userData.persistent) o.geometry.dispose();
-        });
-      }
+      dispose: () => disposeCity(group)
     };
   }
 }
@@ -922,4 +918,17 @@ function plantStreetLamps(buckets: GeoBuckets, mask: Uint8Array, heights: Int16A
       box(buckets, 'accent', wx, y + 1.14, wz, 0.17, 0.09, 0.17, 1);
     }
   }
+}
+
+export function disposeCity(group: THREE.Group): void {
+  group.traverse((o) => {
+    if (o.userData.labelSprite) {
+      const m = (o as THREE.Sprite).material;
+      m.map?.dispose();
+      m.dispose();
+    } else if ((o instanceof THREE.Mesh || o instanceof THREE.LineSegments) && !o.userData.persistent) {
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+      o.geometry.dispose();
+    }
+  });
 }

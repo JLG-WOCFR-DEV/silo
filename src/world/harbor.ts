@@ -9,6 +9,7 @@ import type { Berth, WaterLane } from './city';
 const DECK_Y = WATER_LEVEL * STEP - 0.13;
 
 export interface CraneRig {
+  placement: [number, number, number, number];
   group: THREE.Object3D;
   update(dt: number, busyTarget: number): void;
 }
@@ -121,7 +122,7 @@ function buildPier(
   return crane;
 }
 
-function makeCrane(matFor: MatFor, x: number, z: number, base: number, phase: number): CraneRig {
+export function makeCrane(matFor: MatFor, x: number, z: number, base: number, phase: number): CraneRig {
   const group = new THREE.Group();
   group.position.set(x, DECK_Y, z);
 
@@ -150,7 +151,7 @@ function makeCrane(matFor: MatFor, x: number, z: number, base: number, phase: nu
   let busy = 0;
 
   return {
-    group,
+    group, placement: [x, z, base, phase],
     update(dt: number, busyTarget: number): void {
       t += dt;
       busy += (busyTarget - busy) * Math.min(1, dt * 2.5);

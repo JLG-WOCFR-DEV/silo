@@ -82,11 +82,25 @@ SILO n’est plus seulement contemplatif : chaque ville est directement sculptab
 
 ---
 
-### Phase 7 — Passage à l’échelle : Web Worker, `InstancedMesh` & Carte réelle (OSM)
-- **Déportation de `CityGenerator` en Web Worker** (`src/world/worker.ts`) :
-  - Transférer les tableaux typés (`Float32Array` positions/normales/couleurs/aGrow) en *Transferable* pour zéro freeze UI et permettre des grilles `64×64` ou `88×88`.
-- **Mode « Carte réelle → SILO »** (`src/world/osmImport.ts`) :
-  - Importer un extrait GeoJSON (ou requête Overpass optionnelle côté web/Electron, désactivée gracieusement dans l’artefact Claude) pour projeter fleuve, voirie et emprises réelles sur la grille SILO.
+### Phase 7 — Livrée : grandes grilles et import de carte réelle
+
+- **Explorer → Taille de la grille** propose 44 × 44, 64 × 64 et 88 × 88. Les liens historiques ouvrent la grille de 44 cellules. Les grandes grilles regroupent les voxels de terrain par hauteur et revêtement dans des `InstancedMesh`. Les coupes et le SVG parcourent leurs transformations ; les exports GLB et STL déplient les instances à la demande.
+- **Génération**. Un Web Worker exécute `CityGenerator` et transfère les tampons des géométries (positions, normales, couleurs, indices, croissance, époque) ainsi que les matrices d’instances. Les traits visibles et cachés partagent leurs géométries. Le thread principal installe le résultat et rattache les matériaux, les libellés et les animations. Une nouvelle demande annule la précédente. L’artefact embarque le worker et dispose d’un repli synchrone si l’hôte bloque son lancement.
+- **Explorer → Carte réelle → Importer un GeoJSON** accepte un extrait local WGS84 avec attributs OSM, directement dans les propriétés ou sous `tags`. Les lignes et polygones simples ou multiples alimentent les routes, l’eau et les emprises. La projection conserve les proportions locales et oriente le nord en haut. La taille se choisit avant l’import. Le lien et l’Atlas conservent la grille projetée et les retouches.
+- **Limites**. La résolution est celle de la grille choisie ; les petites emprises peuvent disparaître. Les bâtiments restent des interprétations architecturales de SILO. Les extraits sont limités à 4 Mo et 100 000 coordonnées. L’import fonctionne hors ligne sur les trois cibles. La requête Overpass facultative n’est pas intégrée. Le premier envoi des géométries au GPU et les exports restent tributaires du volume de la ville.
+- **Validation sur Mac Apple Silicon**. ESLint, TypeScript, build web et build mono-fichier passent. Les 32 parcours Playwright passent en Chrome headless avec Metal. Ils couvrent le passage de 64 à 88, le rejet d’un fichier invalide, l’import GeoJSON et le rechargement du lien. Les 144 tests unitaires sont validés ; sur la dernière campagne, le test historique des variantes a dépassé 120 s sous charge et a passé en relance isolée. L’artefact ouvert depuis le disque a généré une ville de 88 × 88 avec son worker et une ville de 44 × 44 avec le worker bloqué, sans requête HTTP dans les deux cas.
+
+---
+
+### Phase 8 — Livrée : parcours caméra partageables et mesure locale
+
+Dans **Caméra → Parcours caméra**, enregistrer deux ou trois cadrages orbitaux. Chaque bouton permet ensuite de remplacer son cadrage. La durée est réglable de 2 à 120 secondes (12 par défaut). **Lire** rejoue le trajet ; le curseur **Position** permet de retrouver un instant précis au dixième de seconde. Le trajet suit le lien de partage (`path`) et les villes enregistrées dans l’Atlas. Changer de variante conserve les cadrages.
+
+La caméra interpole la cible, le zoom et les angles à partir du temps écoulé. L’azimut suit le chemin le plus court. Avec trois cadrages, le deuxième tombe exactement à mi-parcours. Une manipulation orbitale ou une régénération interrompt la lecture.
+
+À la fin de la lecture, le Studio affiche le 95ᵉ percentile du temps entre images et les maxima de triangles et d’appels de dessin par image. La résolution adaptative est suspendue pendant le trajet. Le temps mesuré comprend l’ordonnancement du navigateur et le travail de rendu. Pour reproduire le parcours local sur Mac, lancer `npm run e2e -- e2e/camera-path.spec.ts` avec Chrome installé. Le scénario utilise Metal en mode headless, la graine PORT8, une grille de 88 × 88, deux variantes et une fenêtre de 1 280 × 600.
+
+**Validation sur Mac Apple Silicon**. Lint, typecheck, 145 tests unitaires et builds web et mono-fichier passent. Les deux parcours Playwright ciblés (caméra et Studio) passent. Le test caméra efface le parcours puis le restaure depuis l’Atlas, recharge le lien et vérifie le même cadrage à 6 s sur les deux variantes. Sur une exécution locale de 12 s par variante, le p95 atteint 52,5 ms et 52,7 ms, avec respectivement 543 440 et 534 646 triangles au maximum et 86 et 85 appels de dessin au maximum. Ces valeurs constituent une référence pour un futur essai de découpage spatial.
 
 ---
 

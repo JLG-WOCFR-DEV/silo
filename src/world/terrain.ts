@@ -108,6 +108,7 @@ export function carveRiver(heights: Int16Array, rng: RNG): RiverCarve {
 
 export interface TerrainMeshes {
   land: THREE.Mesh | null;
+  tiles: THREE.InstancedMesh[];
   water: THREE.Mesh;
   stepEdges: THREE.BufferGeometry | null;
 }
@@ -138,6 +139,9 @@ export function buildTerrainMeshes(
   skip?: Set<number>
 ): TerrainMeshes {
   const geos: THREE.BufferGeometry[] = [];
+  // Une géométrie par niveau et par revêtement. Les instances ne déplacent que X/Z,
+  // ce qui conserve les hauteurs monde attendues par le shader de construction.
+  const batches = new Map<number, Array<{ x: number; z: number; shade: number }>>();
 
   for (let iz = 0; iz < GRID; iz++) {
     for (let ix = 0; ix < GRID; ix++) {
@@ -163,6 +167,16 @@ export function buildTerrainMeshes(
       }
       const side = isRoad ? top * 1.05 : top * 0.62;
 
+      if (GRID > 44) {
+        const key = lvl * 2 + Number(isRoad && !underwater);
+        let batch = batches.get(key);
+        if (!batch) {
+          batch = [];
+          batches.set(key, batch);
+        }
+        batch.push({ x: wx, z: wz, shade: top });
+        continue;
+      }
       const g = new THREE.BoxGeometry(CELL, boxH, CELL);
       paint(g, top, side, isRoad && !underwater);
       g.translate(wx, cy, wz);
@@ -170,7 +184,25 @@ export function buildTerrainMeshes(
     }
   }
 
-  const merged = mergeGeometries(geos, false);
+  const tiles: THREE.InstancedMesh[] = [];
+  const matrix = new THREE.Matrix4();
+  const color = new THREE.Color();
+  for (const [key, batch] of batches) {
+    const road = key % 2 === 1;
+    const topY = (Math.floor(key / 2) + 1) * STEP;
+    const h = topY + BASE_DEPTH;
+    const geo = new THREE.BoxGeometry(CELL, h, CELL);
+    geo.translate(0, topY - h / 2, 0);
+    paint(geo, 1, road ? 1.05 : 0.62, road);
+    const mesh = new THREE.InstancedMesh(geo, groundMat, batch.length);
+    batch.forEach(({ x, z, shade }, i) => {
+      mesh.setMatrixAt(i, matrix.makeTranslation(x, 0, z));
+      mesh.setColorAt(i, color.setRGB(shade, shade, shade));
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    tiles.push(mesh);
+  }
+  const merged = geos.length ? mergeGeometries(geos, false) : null;
   for (const g of geos) g.dispose();
   let land: THREE.Mesh | null = null;
   if (merged) {
@@ -188,7 +220,7 @@ export function buildTerrainMeshes(
   water.receiveShadow = true;
   water.userData.water = true;
 
-  return { land, water, stepEdges: buildStepEdgeGeometry(heights) };
+  return { land, tiles, water, stepEdges: buildStepEdgeGeometry(heights) };
 }
 
 function buildStepEdgeGeometry(heights: Int16Array): THREE.BufferGeometry | null {

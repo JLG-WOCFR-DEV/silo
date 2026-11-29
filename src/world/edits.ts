@@ -78,40 +78,40 @@ export function cellKeyFromWorld(x: number, z: number): string {
   return `${ix},${iz}`;
 }
 
-export function parseCellKey(key: string): [number, number] | null {
+export function parseCellKey(key: string, size = GRID): [number, number] | null {
   const parts = key.split(',');
   if (parts.length !== 2) return null;
   const x = Number(parts[0]);
   const z = Number(parts[1]);
   if (!Number.isInteger(x) || !Number.isInteger(z)) return null;
-  if (x < 0 || z < 0 || x >= GRID || z >= GRID) return null;
+  if (x < 0 || z < 0 || x >= size || z >= size) return null;
   return [x, z];
 }
 
 /** Sérialise les retouches en jeton URL compact et déterministe. */
-export function encodeEdits(e: CityEdits): string {
+export function encodeEdits(e: CityEdits, size = GRID): string {
   const tokens: string[] = [];
 
   for (const k of Object.keys(e.terrain).sort()) {
     const v = Math.round(e.terrain[k]);
     if (!v) continue;
-    const p = parseCellKey(k);
+    const p = parseCellKey(k, size);
     if (!p) continue;
     tokens.push(`t.${p[0]}.${p[1]}.${v > 0 ? `+${v}` : v}`);
   }
   for (const k of Object.keys(e.roads).sort()) {
-    const p = parseCellKey(k);
+    const p = parseCellKey(k, size);
     if (!p) continue;
     tokens.push(`r.${p[0]}.${p[1]}.${e.roads[k]}`);
   }
   for (const k of Object.keys(e.zones).sort()) {
-    const p = parseCellKey(k);
+    const p = parseCellKey(k, size);
     const code = ZONE_CODE[e.zones[k]];
     if (!p || !code) continue;
     tokens.push(`z.${p[0]}.${p[1]}.${code}`);
   }
   for (const k of Object.keys(e.buildings).sort()) {
-    const p = parseCellKey(k);
+    const p = parseCellKey(k, size);
     const b = e.buildings[k];
     if (!p || !b) continue;
     const sIdx = b.style ? STYLE_CYCLE.indexOf(b.style) : -1;
@@ -132,7 +132,7 @@ export function encodeEdits(e: CityEdits): string {
 }
 
 /** Décode un jeton URL d'éditions ; ignore silencieusement toute entrée invalide. */
-export function decodeEdits(raw: string | null | undefined): CityEdits {
+export function decodeEdits(raw: string | null | undefined, size = GRID): CityEdits {
   const out = emptyEdits();
   if (!raw || typeof raw !== 'string') return out;
   const trimmed = raw.trim().slice(0, MAX_ENCODED_LEN * 2);
@@ -144,7 +144,7 @@ export function decodeEdits(raw: string | null | undefined): CityEdits {
     const kind = parts[0];
     const x = Number(parts[1]);
     const z = Number(parts[2]);
-    if (!Number.isInteger(x) || !Number.isInteger(z) || x < 0 || z < 0 || x >= GRID || z >= GRID) continue;
+    if (!Number.isInteger(x) || !Number.isInteger(z) || x < 0 || z < 0 || x >= size || z >= size) continue;
     const key = `${x},${z}`;
 
     if (kind === 't' && parts.length === 4) {

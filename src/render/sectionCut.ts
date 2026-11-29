@@ -7,7 +7,7 @@ export function sectionMeshes(city: THREE.Group | null, shell: THREE.Group | nul
   const result: THREE.Mesh[] = [];
   const collect = (root: THREE.Group | null, isCity: boolean): void => {
     root?.traverseVisible((o) => {
-      if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh) return;
+      if (!(o instanceof THREE.Mesh) || (o instanceof THREE.InstancedMesh && !o.userData.terrain)) return;
       const mat = o.material;
       if (Array.isArray(mat) || !mat.visible || mat.transparent || o.userData.water) return;
       if (!isCity || o.userData.solid) result.push(o);

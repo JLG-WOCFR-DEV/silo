@@ -259,7 +259,7 @@ export class MaterialKit {
         .replace('#include <common>', '#include <common>\nvarying vec3 vTonePos;\nvarying vec3 vToneNrm;')
         .replace(
           '#include <project_vertex>',
-          '#include <project_vertex>\n vTonePos = (modelMatrix * vec4(position, 1.0)).xyz;\n vToneNrm = normalize((modelMatrix * vec4(normal, 0.0)).xyz);'
+          '#include <project_vertex>\n vec4 tonePosition = vec4(position, 1.0);\n#ifdef USE_INSTANCING\n tonePosition = instanceMatrix * tonePosition;\n#endif\n vTonePos = (modelMatrix * tonePosition).xyz;\n vToneNrm = normalize((modelMatrix * vec4(normal, 0.0)).xyz);'
         );
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + TONE_GLSL)

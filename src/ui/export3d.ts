@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { MaterialKit, MatSlot } from '../render/palettes';
 import type { CityModel } from '../world/city';
 import { BASE_DEPTH, HALF } from '../types';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bornAt, geometryEraOn } from '../render/sectionGeometry';
 
 /** Garde seulement ce que lisent les logiciels 3D (tampons partagés, rien n'est copié). */
@@ -25,6 +26,26 @@ function slim(src: THREE.BufferGeometry): THREE.BufferGeometry {
   }
   g.setIndex(keep);
   return g;
+}
+
+/** Déplie les cellules uniquement pour les formats qui attendent des triangles. */
+function terrainGeometry(mesh: THREE.InstancedMesh): THREE.BufferGeometry {
+  const matrix = new THREE.Matrix4();
+  const color = new THREE.Color();
+  const cells: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, matrix);
+    const cell = slim(mesh.geometry).clone().applyMatrix4(matrix);
+    if (mesh.instanceColor) {
+      mesh.getColorAt(i, color);
+      const attr = cell.getAttribute('color');
+      for (let v = 0; v < attr.count; v++) attr.setXYZ(v, attr.getX(v)*color.r, attr.getY(v)*color.g, attr.getZ(v)*color.b);
+    }
+    cells.push(cell);
+  }
+  const merged = mergeGeometries(cells);
+  if (!merged) throw new Error('Terrain export');
+  return merged;
 }
 
 /** Copie exportable : terrain, eau, bâtiments et véhicules sur rails ; ni traits ni étiquettes. */
@@ -59,10 +80,10 @@ export function exportScene(model: CityModel, kit: MaterialKit, withWater: boole
   model.group.scale.setScalar(1);
   model.group.updateMatrixWorld(true);
   model.group.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh) return;
+    if (!(o instanceof THREE.Mesh) || (o instanceof THREE.InstancedMesh && !o.userData.terrain)) return;
     const slot = slots.get(o.material as THREE.Material);
     if (!slot || (slot === 'water' && !withWater)) return;
-    const mesh = new THREE.Mesh(slim(o.geometry as THREE.BufferGeometry), matFor(slot));
+    const mesh = new THREE.Mesh(o instanceof THREE.InstancedMesh ? terrainGeometry(o) : slim(o.geometry), matFor(slot));
     mesh.name = slot;
     o.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale);
     out.add(mesh);

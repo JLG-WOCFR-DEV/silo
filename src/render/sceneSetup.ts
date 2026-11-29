@@ -499,6 +499,15 @@ export class SceneKit {
 
   /** Restaure un cadrage partagé et le tient immobile jusqu'à la première manipulation. */
   setView(v: CamView): void {
+    this.flying = false;
+    if (this.resumeTimer !== null) clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
+    this.controls.autoRotate = false;
+    // Épuise l’inertie orbitale avant d’appliquer une pose absolue.
+    const damping = this.controls.enableDamping;
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = damping;
     this.controls.target.set(v.x, v.y, v.z);
     this.placeCameraAt(THREE.MathUtils.degToRad(v.az), THREE.MathUtils.degToRad(v.el));
     this.camera.zoom = v.zoom;

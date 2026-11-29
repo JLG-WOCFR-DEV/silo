@@ -156,6 +156,10 @@ export function interpretIntent(input: string): IntentResult {
 
 export function applyIntentPatch(state: AppState, result: IntentResult): boolean {
   let changed = false;
+  if (result.patch.topology && state.map) {
+    state.map = '';
+    changed = true;
+  }
   for (const [key, value] of Object.entries(result.patch)) {
     if (value !== undefined && state[key as keyof AppState] !== value) {
       (state as unknown as Record<string, unknown>)[key] = value;

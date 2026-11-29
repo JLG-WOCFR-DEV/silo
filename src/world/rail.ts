@@ -91,6 +91,22 @@ export function buildRail(
     }
   }
 
+  const train = makeWagons(kitMat);
+  group.add(train.group);
+  return {
+    ...train,
+    rx,
+    rz,
+    y: deckY + 0.55,
+    speed: 0.22 + rng.next() * 0.08,
+    phase: rng.next() * Math.PI * 2,
+    gap: 0.16,
+    stops: [0, Math.PI],
+    wait: 0
+  };
+}
+
+export function makeWagons(kitMat: (slot: 'primary' | 'secondary' | 'accent') => THREE.Material) {
   const trainGroup = new THREE.Group();
   const wagons: THREE.Mesh[] = [];
   const slots: Array<'primary' | 'secondary' | 'accent'> = ['accent', 'primary', 'primary'];
@@ -105,20 +121,7 @@ export function buildRail(
     wagons.push(wagon);
     trainGroup.add(wagon);
   }
-  group.add(trainGroup);
-
-  return {
-    group: trainGroup,
-    rx,
-    rz,
-    y: deckY + 0.55,
-    speed: 0.22 + rng.next() * 0.08,
-    phase: rng.next() * Math.PI * 2,
-    gap: 0.16,
-    wagons,
-    stops: [0, Math.PI],
-    wait: 0
-  };
+  return { group: trainGroup, wagons };
 }
 
 function wrapPi(a: number): number {

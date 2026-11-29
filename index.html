@@ -142,6 +142,10 @@
       background: var(--paper); transition: opacity .25s ease; letter-spacing: 0.4em; font-size: 11px;
       color: var(--ink);
     }
+    .veil.rebuilding {
+      inset: 12px auto auto 50%; transform: translateX(-50%); padding: 8px 12px;
+      border-radius: 6px; pointer-events: none;
+    }
     .veil.done { opacity: 0; pointer-events: none; }
     .veil span { animation: pulse 1.2s ease-in-out infinite; }
     @keyframes pulse { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
@@ -425,6 +429,7 @@
     }
     /* Studio Phase 5 — dock principal, pupitre lil-gui conservé en mode Expert. */
     #studio-root { position: fixed; inset: 0; z-index: 38; pointer-events: none; }
+    body.expert #studio-root:has([data-path-playback]) { z-index: 46; }
     .studio-dock {
       position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
       display: grid; grid-template-columns: repeat(5, minmax(92px, 1fr)) 58px; gap: 3px;

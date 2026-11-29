@@ -1,9 +1,15 @@
 /** Grille de la ville (cellules). */
-export const GRID = 44;
+export type GridSize = 44 | 64 | 88;
+export let GRID: GridSize = 44;
 /** Taille d'une cellule en unités monde. */
 export const CELL = 2;
 /** Demi-étendue de la carte (origine au centre). */
-export const HALF = (GRID * CELL) / 2;
+export let HALF = (GRID * CELL) / 2;
+/** Active la grille du modèle installé (chaque worker a son propre module). */
+export function setGrid(size: GridSize): void {
+  GRID = size;
+  HALF = size * CELL / 2;
+}
 /** Hauteur d'un cran de terrain. */
 export const STEP = 1.15;
 /** Nombre de niveaux de hauteur possibles. */

@@ -8,13 +8,22 @@ import type { GUIHandlers } from './controls';
 import { SCENES } from './gallery';
 import { applyIntentPatch, setupCommandPalette } from './commandPalette';
 import type { IntentResult, StudioCommand } from './commandPalette';
+import { decodeCameraPath, encodeCameraPath, syncUrl, type CameraPath, type CamView } from './url';
 import { getQuery } from './host';
+import { importGeoJSON } from '../world/osmImport';
 import { IMMERSION_LABELS } from './drone';
 import type { ImmersiveView } from './drone';
 
 type TabId = 'explore' | 'compose' | 'time' | 'camera' | 'draws';
 
 interface StudioHudOptions {
+  view(): CamView | null;
+  play(path: CameraPath): void;
+  seek(path: CameraPath, seconds: number): void;
+  stop(): void;
+  playing(): boolean;
+  position(): number;
+  report(): string;
   capture(): string;
   immersive(mode: ImmersiveView): boolean;
 }
@@ -152,7 +161,8 @@ export function setupStudioHud(
   };
 
   const setTopology = (value: TopologyMode): void => applySimple(() => {
-    if (state.topology === value) return;
+    if (state.topology === value && !state.map) return;
+    state.map = '';
     state.topology = value;
     h.regenerate();
   });
@@ -310,11 +320,22 @@ export function setupStudioHud(
     <h2>${copy.topology}</h2>
     <div class="studio-thumbs topology-thumbs">
       ${(Object.keys(TOPOLOGY_LABELS[lang]) as TopologyMode[]).map((value) => `
-        <button type="button" class="studio-thumb topology-thumb topology-${value} ${state.topology === value ? 'selected' : ''}"
-          data-topology="${value}" aria-pressed="${state.topology === value}">
+        <button type="button" class="studio-thumb topology-thumb topology-${value} ${!state.map && state.topology === value ? 'selected' : ''}"
+          data-topology="${value}" aria-pressed="${!state.map && state.topology === value}">
           <i aria-hidden="true"></i><span>${TOPOLOGY_LABELS[lang][value]}</span>
         </button>`).join('')}
     </div>
+    <h2>${lang === 'fr' ? 'Taille de la grille' : 'Grid size'}</h2>
+    <div class="studio-segments">
+      ${([44, 64, 88] as const).map(size => button(`${size} × ${size}`, `data-size="${size}" aria-pressed="${state.gridSize === size}" ${state.map ? 'disabled' : ''}`)).join('')}
+    </div>
+    <h2>${lang === 'fr' ? 'Carte réelle' : 'Real map'}</h2>
+    <div class="studio-actions">
+      ${button(lang === 'fr' ? 'Importer un GeoJSON' : 'Import GeoJSON', 'data-action="import-map"')}
+      <input type="file" hidden data-map-file accept=".geojson,.json,application/geo+json,application/json">
+      ${state.map ? button(lang === 'fr' ? 'Retirer la carte' : 'Remove map', 'data-action="remove-map"') : ''}
+    </div>
+    <output data-map-status role="status"></output>
     <div class="studio-actions">
       ${button(lang === 'fr' ? 'Marche' : 'Walk', 'data-action="walk"')}
       ${button(lang === 'fr' ? 'Sculpter' : 'Sculpt', 'data-action="sculpt"')}
@@ -361,7 +382,27 @@ export function setupStudioHud(
       ${cityEvents.map((event) => button(eventLabels[event], `data-city-event="${event}" aria-pressed="${state.event === event}"`)).join('')}
     </div>`;
 
+
+  const fr = lang === 'fr';
+  function pathPanel(): string {
+    const path = decodeCameraPath(state.cameraPath);
+    const active = options.playing();
+    return `<h2 data-path-playback>${fr ? 'Parcours caméra' : 'Camera path'}</h2>
+      <div class="studio-segments">
+        ${[0,1,2].map(i => button(`${path.views[i] ? (fr ? 'Remplacer' : 'Replace') : (fr ? 'Enregistrer' : 'Record')} ${i+1}`,
+          `data-keyframe="${i}" ${active || i > path.views.length || !options.view() ? 'disabled' : ''}`)).join('')}
+      </div>
+      <div class="studio-actions">
+        <label>${fr ? 'Durée (s)' : 'Duration (s)'} <input type="number" data-duration min="2" max="120" value="${path.duration}" ${active ? 'disabled' : ''}></label>
+        ${button(active ? (fr ? 'Arrêter' : 'Stop') : (fr ? 'Lire' : 'Play'), `data-action="path-play" ${path.views.length < 2 || !options.view() ? 'disabled' : ''}`)}
+        ${button(fr ? 'Effacer' : 'Clear', 'data-action="path-clear"')}
+      </div>
+      ${path.views.length > 1 ? `<label class="studio-range">Position <output data-path-time>${Math.min(options.position(), path.duration)} s</output>
+        <input type="range" data-path-seek min="0" max="${path.duration}" step="0.1" value="${Math.min(options.position(), path.duration)}" ${active ? 'disabled' : ''}></label>` : ''}
+      <output data-path-report>${options.report()}</output>`;
+  }
   const renderCamera = (): string => `
+    ${pathPanel()}
     <h2>${copy.camera}</h2>
     <div class="camera-grid">
       ${VIEWS.map((view) => button(VIEW_LABELS[lang][view], `data-view="${view}"`)).join('')}
@@ -422,6 +463,14 @@ export function setupStudioHud(
     if (!target) return;
     const nextTab = target.dataset.tab as TabId | undefined;
     if (nextTab) { tab = tab === nextTab ? null : nextTab; render(); return; }
+    if (target.dataset.size) {
+      const size = Number(target.dataset.size);
+      if (!state.map && size !== state.gridSize && (size === 44 || size === 64 || size === 88)) {
+        state.gridSize = size;
+        h.regenerate();
+      }
+      return;
+    }
     if (target.dataset.topology) { setTopology(target.dataset.topology as TopologyMode); return; }
     if (target.dataset.palette) { setPalette(target.dataset.palette as PaletteId); return; }
     if (target.dataset.sky) {
@@ -439,7 +488,25 @@ export function setupStudioHud(
     if (target.dataset.cityEvent) { setEvent(target.dataset.cityEvent as StudioEvent); return; }
     if (target.dataset.variant) { setVariant(Number(target.dataset.variant)); return; }
     if (target.dataset.era === '0') { state.era = 0; h.eraChanged(true); render(); return; }
+    if (target.dataset.keyframe !== undefined) {
+      const view = options.view();
+      if (!view) return;
+      const path = decodeCameraPath(state.cameraPath);
+      path.views[Number(target.dataset.keyframe)] = view;
+      state.cameraPath = encodeCameraPath(path);
+      syncUrl(state);
+      render();
+      return;
+    }
     switch (target.dataset.action) {
+      case 'path-play':
+        if (options.playing()) options.stop();
+        else options.play(decodeCameraPath(state.cameraPath));
+        render();
+        break;
+      case 'path-clear': options.stop(); state.cameraPath = ''; syncUrl(state); render(); break;
+      case 'import-map': root.querySelector<HTMLInputElement>('[data-map-file]')?.click(); break;
+      case 'remove-map': state.map = ''; h.regenerate(); break;
       case 'commands': palette.open(); break;
       case 'expert': toggleExpert(); break;
       case 'walk': h.walkChanged(true); break;
@@ -463,15 +530,48 @@ export function setupStudioHud(
 
   root.addEventListener('input', (event) => {
     const range = event.target as HTMLInputElement;
+    if (range.hasAttribute('data-path-seek')) {
+      const pathCursor = Number(range.value);
+      options.seek(decodeCameraPath(state.cameraPath), pathCursor);
+      const out = root.querySelector('[data-path-time]');
+      if (out) out.textContent = `${pathCursor} s`;
+      return;
+    }
     if (range.type !== 'range') return;
     state.era = Number(range.value);
     h.eraChanged(false);
     const output = range.previousElementSibling;
     if (output) output.textContent = range.value;
   }, { signal });
-  root.addEventListener('change', (event) => {
+  root.addEventListener('change', async (event) => {
     const range = event.target as HTMLInputElement;
+    if (range.hasAttribute('data-path-seek')) return;
     if (range.type === 'range') h.eraChanged(true);
+    if (range.hasAttribute('data-duration')) {
+      const path = decodeCameraPath(state.cameraPath);
+      if (range.validity.valid && range.value) path.duration = Number(range.value);
+      state.cameraPath = encodeCameraPath(path);
+      syncUrl(state);
+      render();
+      return;
+    }
+    const file = range.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 4_000_000) throw new Error('size');
+      const raw = await file.text();
+      if (!range.isConnected) return;
+      state.map = importGeoJSON(raw, state.gridSize);
+      state.topology = 'grid';
+      state.edits = '';
+      h.regenerate();
+    } catch {
+      const status = root.querySelector('[data-map-status]');
+      if (status) status.textContent = lang === 'fr'
+        ? 'GeoJSON illisible ou sans voirie, eau ou bâtiment OSM. Limite : 4 Mo.'
+        : 'Invalid GeoJSON or missing OSM roads, water or buildings. Limit: 4 MB.';
+      range.value = '';
+    }
   }, { signal });
 
   window.addEventListener('keydown', (event) => {

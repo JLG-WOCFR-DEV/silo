@@ -304,7 +304,7 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
   });
 
   cityF.add(state, 'terrain', copy.terrains).name(copy.land).onChange(() => h.regenerate());
-  cityF.add(state, 'topology', copy.topologies).name(copy.topology).onChange(() => h.regenerate());
+  cityF.add(state, 'topology', copy.topologies).name(copy.topology).onChange(() => { state.map = ''; h.regenerate(); });
   cityF.add(state, 'sector', copy.sectors).name(copy.sector).onChange(() => h.regenerate());
   cityF.add(state, 'metro').name(copy.metro).onChange(() => h.regenerate());
   cityF.add(state, 'rivers').name(copy.rivers).onChange(() => h.regenerate());

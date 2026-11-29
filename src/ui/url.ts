@@ -8,6 +8,7 @@ import { applyLook } from './looks';
 import { normalizeEra } from '../core/era';
 import { addressFor, getQuery, hashToQuery, setQuery } from './host';
 import { decodeEdits, encodeEdits } from '../world/edits';
+import { validMap } from '../world/osmImport';
 import { SECTION_MAX, SECTION_MIN } from '../types';
 
 const ENUMS: Record<string, readonly string[]> = {
@@ -58,7 +59,7 @@ const NUMS: Record<string, { min: number; max: number; int?: boolean }> = {
   printGrain: { min: 0, max: 1 }
 };
 
-const KNOWN_KEYS: readonly string[] = ['seed', 'edits', ...Object.keys(ENUMS), ...BOOLS, ...Object.keys(NUMS)];
+const KNOWN_KEYS: readonly string[] = ['seed', 'path', 'gridSize', 'map', 'edits', ...Object.keys(ENUMS), ...BOOLS, ...Object.keys(NUMS)];
 const EPHEMERAL = ['still'] as const;
 const SEED_MAX = 40;
 // eslint-disable-next-line no-control-regex
@@ -81,15 +82,24 @@ export function applyUrlState(state: AppState): void {
   const seed = normalizeSeed(q.get('seed') ?? '');
   if (seed) bag.seed = seed;
 
+  const size = Number(q.get('gridSize'));
+  if (size === 44 || size === 64 || size === 88) state.gridSize = size;
+  const map = q.get('map') ?? '';
+  state.map = validMap(map, state.gridSize) ? map : '';
+
+  const path = decodeCameraPath(q.get('path'));
+  state.cameraPath = encodeCameraPath(path);
   const rawEdits = q.get('edits');
   if (rawEdits !== null) {
-    bag.edits = encodeEdits(decodeEdits(rawEdits));
+    bag.edits = encodeEdits(decodeEdits(rawEdits, state.gridSize), state.gridSize);
   }
 
   for (const [key, allowed] of Object.entries(ENUMS)) {
     const v = q.get(key);
     if (v !== null && allowed.includes(v)) bag[key] = v;
   }
+
+  if (state.map) state.topology = 'grid';
 
   for (const key of BOOLS) {
     const v = q.get(key);
@@ -155,7 +165,10 @@ export function syncUrl(state: AppState): void {
   const tpl = baselineFor(state);
 
   q.set('seed', String(bag.seed));
-  const encodedEdits = encodeEdits(decodeEdits(String(bag.edits ?? '')));
+  if (state.cameraPath) q.set('path', state.cameraPath);
+  if (state.gridSize !== 44) q.set('gridSize', String(state.gridSize));
+  if (state.map) q.set('map', state.map);
+  const encodedEdits = encodeEdits(decodeEdits(state.edits, state.gridSize), state.gridSize);
   if (encodedEdits) q.set('edits', encodedEdits);
   for (const key of Object.keys(ENUMS)) {
     if (bag[key] !== tpl[key]) q.set(key, String(bag[key]));
@@ -238,4 +251,45 @@ export function parseShareInput(raw: string): string | null {
   if (!/(^|&)seed=/.test(query)) return null;
   const q = new URLSearchParams(query.split('#')[0]);
   return normalizeSeed(q.get('seed') ?? '') ? `?${q.toString()}` : null;
+}
+
+export interface CameraPath {
+  duration: number;
+  views: CamView[];
+}
+
+export function decodeCameraPath(raw: string | null): CameraPath {
+  const empty = { duration: 12, views: [] };
+  if (!raw || raw.length > 400) return empty;
+  const [seconds, ...frames] = raw.split('~');
+  const duration = Number(seconds);
+  if (!Number.isInteger(duration) || duration < 2 || duration > 120 || frames.length > 3) return empty;
+  const views: CamView[] = [];
+  for (const frame of frames) {
+    const view = parseCam(frame);
+    if (!view) return empty;
+    views.push(view);
+  }
+  return { duration, views };
+}
+
+export function encodeCameraPath(path: CameraPath): string {
+  return path.views.length || path.duration !== 12 ? [path.duration, ...path.views.map(formatCam)].join('~') : '';
+}
+
+/** Temps absolu en secondes. L’azimut emprunte le plus court arc entre deux vues. */
+export function sampleCameraPath(path: CameraPath, seconds: number): CamView | null {
+  const { views, duration } = path;
+  if (views.length < 2) return views[0] ?? null;
+  const t = Math.max(0, Math.min(1, seconds / duration)) * (views.length - 1);
+  const index = Math.floor(t);
+  const a = views[index];
+  const b = views[index + 1];
+  if (!b || t === index) return { ...a };
+  const u = t - index;
+  const mix = u * u * (3 - 2 * u);
+  const linear = (x: number, y: number) => x + (y - x) * mix;
+  const angle = (((b.az - a.az + 180) % 360 + 360) % 360) - 180;
+  return { az: a.az + angle * mix, el: linear(a.el,b.el), zoom: linear(a.zoom,b.zoom),
+    x: linear(a.x,b.x), y: linear(a.y,b.y), z: linear(a.z,b.z) };
 }

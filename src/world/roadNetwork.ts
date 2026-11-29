@@ -97,47 +97,48 @@ export function planRoads(heights: Int16Array, rng: RNG): RoadPlan {
 }
 
 export function extractRuns(mask: Uint8Array, heights: Int16Array): Run[] {
+  const size = Math.sqrt(mask.length);
   const runs: Run[] = [];
-  const idx = (x: number, z: number) => z * GRID + x;
+  const idx = (x: number, z: number) => z * size + x;
 
-  for (let z = 0; z < GRID; z++) {
+  for (let z = 0; z < size; z++) {
     let x = 0;
-    while (x < GRID) {
+    while (x < size) {
       if (!mask[idx(x, z)]) {
         x++;
         continue;
       }
       let j = x;
-      while (j < GRID && mask[idx(j, z)]) j++;
+      while (j < size && mask[idx(j, z)]) j++;
       if (j - x >= 6) {
         runs.push({
           axis: 'x',
           line: z,
           from: x,
           to: j - 1,
-          level: avgLevel(heights, x, z, j - 1, z)
+          level: avgLevel(heights, size, x, z, j - 1, z)
         });
       }
       x = j;
     }
   }
 
-  for (let x = 0; x < GRID; x++) {
+  for (let x = 0; x < size; x++) {
     let z = 0;
-    while (z < GRID) {
+    while (z < size) {
       if (!mask[idx(x, z)]) {
         z++;
         continue;
       }
       let j = z;
-      while (j < GRID && mask[idx(x, j)]) j++;
+      while (j < size && mask[idx(x, j)]) j++;
       if (j - z >= 6) {
         runs.push({
           axis: 'z',
           line: x,
           from: z,
           to: j - 1,
-          level: avgLevel(heights, x, z, x, j - 1)
+          level: avgLevel(heights, size, x, z, x, j - 1)
         });
       }
       z = j;
@@ -147,12 +148,12 @@ export function extractRuns(mask: Uint8Array, heights: Int16Array): Run[] {
   return runs;
 }
 
-function avgLevel(heights: Int16Array, x0: number, z0: number, x1: number, z1: number): number {
+function avgLevel(heights: Int16Array, size: number, x0: number, z0: number, x1: number, z1: number): number {
   let sum = 0;
   let n = 0;
   for (let z = z0; z <= z1; z++) {
     for (let x = x0; x <= x1; x++) {
-      sum += heights[z * GRID + x];
+      sum += heights[z * size + x];
       n++;
     }
   }

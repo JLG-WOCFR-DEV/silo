@@ -29,6 +29,8 @@ export function applyScene(state: AppState, id: string): boolean {
   const card = SCENES.find((s) => s.id === id);
   if (!card) return false;
   state.seed = card.seed;
+  state.gridSize = 44;
+  state.map = '';
   state.variant = 0;
   state.topology = card.topology ?? 'grid';
   state.edits = '';

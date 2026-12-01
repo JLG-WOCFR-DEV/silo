@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => ({
       ? {
           outDir: 'dist-artifact',
           modulePreload: false,
-          rollupOptions: { output: { inlineDynamicImports: true } }
+          rolldownOptions: { output: { codeSplitting: false } }
         }
       : {},
   test: {

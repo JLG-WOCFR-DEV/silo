@@ -16,6 +16,10 @@ export default defineConfig(({ mode }) => ({
         }
       : {},
   test: {
-    exclude: ['node_modules', 'dist', 'dist-artifact', 'e2e']
+    exclude: ['node_modules', 'dist', 'dist-artifact', 'e2e'],
+    // The world/* suites generate full cities (CityGenerator) and take 3–4.5 s
+    // each on an idle machine, too close to Vitest's 5 s default: under parallel
+    // load they time out without any assertion failing.
+    testTimeout: 30_000
   }
 }));

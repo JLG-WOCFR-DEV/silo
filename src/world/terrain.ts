@@ -168,7 +168,10 @@ export function buildTerrainMeshes(
       const side = isRoad ? top * 1.05 : top * 0.62;
 
       if (GRID > 44) {
-        const key = lvl * 2 + Number(isRoad && !underwater);
+        // Les quatre flancs sont enfouis, même pendant la pousse uniforme du sol.
+        const enclosed = ix > 0 && ix + 1 < GRID && iz > 0 && iz + 1 < GRID
+          && [i - 1, i + 1, i - GRID, i + GRID].every(n => heights[n] >= lvl && !skip?.has(n));
+        const key = lvl * 4 + Number(enclosed) * 2 + Number(isRoad && !underwater);
         let batch = batches.get(key);
         if (!batch) {
           batch = [];
@@ -189,12 +192,17 @@ export function buildTerrainMeshes(
   const color = new THREE.Color();
   for (const [key, batch] of batches) {
     const road = key % 2 === 1;
-    const topY = (Math.floor(key / 2) + 1) * STEP;
+    const topY = (Math.floor(key / 4) + 1) * STEP;
     const h = topY + BASE_DEPTH;
     const geo = new THREE.BoxGeometry(CELL, h, CELL);
     geo.translate(0, topY - h / 2, 0);
     paint(geo, 1, road ? 1.05 : 0.62, road);
     const mesh = new THREE.InstancedMesh(geo, groundMat, batch.length);
+    if (key % 4 >= 2) {
+      // BoxGeometry : dessus et dessous occupent les indices 12 à 23.
+      mesh.userData.enclosedTerrain = true;
+      geo.setDrawRange(12, 12);
+    }
     batch.forEach(({ x, z, shade }, i) => {
       mesh.setMatrixAt(i, matrix.makeTranslation(x, 0, z));
       mesh.setColorAt(i, color.setRGB(shade, shade, shade));

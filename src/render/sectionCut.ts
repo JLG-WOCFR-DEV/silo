@@ -58,12 +58,16 @@ export class SectionCut {
       }
       this.materials.clear();
       this.renderer.localClippingEnabled = on;
+      this.sources[0]?.children.forEach(o => {
+        if (o instanceof THREE.Mesh && o.userData.enclosedTerrain) o.geometry.setDrawRange(12, 12);
+      });
       this.sources = on ? [city, shell] : [null, null];
       const plane = this.plane;
       if (plane) {
         for (const root of this.sources) {
           root?.traverse((o) => {
             if (!(o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Sprite)) return;
+            if (o instanceof THREE.Mesh && o.userData.enclosedTerrain) o.geometry.setDrawRange(0, Infinity);
             for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
               if (this.materials.has(mat) || mat instanceof THREE.ShaderMaterial) continue;
               this.materials.set(mat, { planes: mat.clippingPlanes, shadows: mat.clipShadows });

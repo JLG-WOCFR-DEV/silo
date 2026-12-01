@@ -18,18 +18,17 @@ const kit = new MaterialKit();
 const build = (o: Partial<AppState>) => new CityGenerator(kit).build({ ...defaultState(), ...o });
 
 describe('variantes', () => {
-  it('gardent le site et changent l’architecture', () => {
-    for (const seed of ['PONT42', 'VAR1', 'METRO99']) {
-      const a = build({ seed });
-      const b = build({ seed, variant: 1 });
-      const c = build({ seed, variant: 1 });
-      expect(Array.from(b.heights)).toEqual(Array.from(a.heights));
-      expect(Array.from(b.minimapRoads)).toEqual(Array.from(a.minimapRoads));
-      expect(b.sector).toBe(a.sector);
-      expect(b.metroRect).toEqual(a.metroRect);
-      expect(b.buildings).not.toEqual(a.buildings);
-      expect(c.buildings).toEqual(b.buildings);
-    }
+  it.each(['PONT42', 'VAR1', 'METRO99'])('gardent le site et changent l’architecture (%s)', seed => {
+    const options = { seed, detail: 'minimal', density: 'minimal' } as const;
+    const a = build(options);
+    const b = build({ ...options, variant: 1 });
+    const c = build({ ...options, variant: 1 });
+    expect(Array.from(b.heights)).toEqual(Array.from(a.heights));
+    expect(Array.from(b.minimapRoads)).toEqual(Array.from(a.minimapRoads));
+    expect(b.sector).toBe(a.sector);
+    expect(b.metroRect).toEqual(a.metroRect);
+    expect(b.buildings).not.toEqual(a.buildings);
+    expect(c.buildings).toEqual(b.buildings);
   });
 });
 

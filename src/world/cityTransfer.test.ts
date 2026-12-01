@@ -7,7 +7,7 @@ import { setGrid } from '../types';
 import { MaterialKit } from '../render/palettes';
 import { defaultState } from '../core/state';
 import { exportScene } from '../ui/export3d';
-import { sectionMeshes } from '../render/sectionCut';
+import { SectionCut, sectionMeshes } from '../render/sectionCut';
 import { sectionPlane, sliceMeshes } from '../render/sectionGeometry';
 
 vi.mock('../render/labels', async () => {
@@ -38,6 +38,14 @@ it('transfère les tampons, partage les arêtes et restitue les cellules aux cou
   expect(copy.walk.decks).toBeInstanceOf(Map);
   const tiles = copy.group.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh);
   expect(tiles.reduce((n,o) => n+o.count, 0)).toBe(64*64);
+  const enclosed = tiles.filter(o => o.userData.enclosedTerrain);
+  expect(enclosed.length).toBeGreaterThan(0);
+  expect(enclosed.every(o => o.geometry.drawRange.count === 12)).toBe(true);
+  const section = new SectionCut({} as THREE.WebGLRenderer, new THREE.Scene());
+  section.update('cut-x', 42, false, copy.group, null, true);
+  expect(enclosed.every(o => o.geometry.drawRange.count === Infinity)).toBe(true);
+  section.update('off', 42, false, copy.group, null, false);
+  expect(enclosed.every(o => o.geometry.drawRange.count === 12)).toBe(true);
   const lines = copy.group.children.filter((o): o is THREE.LineSegments => o instanceof THREE.LineSegments);
   expect(lines[0].geometry).toBe(lines[1].geometry);
   const plane = sectionPlane('cut-x', 42, false);
@@ -47,5 +55,6 @@ it('transfère les tampons, partage les arêtes et restitue les cellules aux cou
   const out = exportScene(copy, kit, false);
   const ground = out.children.filter((o): o is THREE.Mesh => o.name === 'ground');
   expect(ground.reduce((n,o) => n+o.geometry.getAttribute('position').count,0)).toBe(64*64*24);
+  expect(ground.reduce((n,o) => n + (o.geometry.index?.count ?? 0), 0)).toBe(64*64*36);
   copy.dispose();
 }, 120_000);

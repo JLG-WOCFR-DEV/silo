@@ -46,8 +46,8 @@ export function visitTriangles(
   const era = g.getAttribute('aEra') as THREE.BufferAttribute | undefined;
   const index = g.getIndex();
   const a = new THREE.Vector3(), b = a.clone(), c = a.clone();
-  const first = g.drawRange.start;
-  const end = Math.min(first + g.drawRange.count, index?.count ?? pos.count);
+  const first = mesh.userData.enclosedTerrain ? 0 : g.drawRange.start;
+  const end = Math.min(mesh.userData.enclosedTerrain ? Infinity : first + g.drawRange.count, index?.count ?? pos.count);
   const instance = mesh instanceof THREE.InstancedMesh ? mesh : null;
   const world = new THREE.Matrix4();
   for (let k = 0; k < (instance?.count ?? 1); k++) {

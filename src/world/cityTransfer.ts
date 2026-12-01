@@ -128,6 +128,7 @@ export function unpackCity(packet: CityPacket, kit: MaterialKit): CityModel {
         mesh.count = part.matrices.length / 16;
         mesh.instanceMatrix = new THREE.InstancedBufferAttribute(part.matrices, 16);
         if (part.colors) mesh.instanceColor = new THREE.InstancedBufferAttribute(part.colors, 3);
+        if (part.flags.enclosedTerrain) geo.setDrawRange(12, 12);
         obj = mesh;
       } else if (part.kind === 'mesh') {
         const mesh = new THREE.Mesh(geo, material);

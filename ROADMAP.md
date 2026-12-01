@@ -100,7 +100,11 @@ La caméra interpole la cible, le zoom et les angles à partir du temps écoulé
 
 À la fin de la lecture, le Studio affiche le 95ᵉ percentile du temps entre images et les maxima de triangles et d’appels de dessin par image. La résolution adaptative est suspendue pendant le trajet. Le temps mesuré comprend l’ordonnancement du navigateur et le travail de rendu. Pour reproduire le parcours local sur Mac, lancer `npm run e2e -- e2e/camera-path.spec.ts` avec Chrome installé. Le scénario utilise Metal en mode headless, la graine PORT8, une grille de 88 × 88, deux variantes et une fenêtre de 1 280 × 600.
 
-**Validation sur Mac Apple Silicon**. Lint, typecheck, 145 tests unitaires et builds web et mono-fichier passent. Les deux parcours Playwright ciblés (caméra et Studio) passent. Le test caméra efface le parcours puis le restaure depuis l’Atlas, recharge le lien et vérifie le même cadrage à 6 s sur les deux variantes. Sur une exécution locale de 12 s par variante, le p95 atteint 52,5 ms et 52,7 ms, avec respectivement 543 440 et 534 646 triangles au maximum et 86 et 85 appels de dessin au maximum. Ces valeurs constituent une référence pour un futur essai de découpage spatial.
+**Validation sur Mac Apple Silicon**. Lint, typecheck, 145 tests unitaires et builds web et mono-fichier passent. Les deux parcours Playwright ciblés (caméra et Studio) passent. Le test caméra efface le parcours puis le restaure depuis l’Atlas, recharge le lien et vérifie le même cadrage à 6 s sur les deux variantes. Sur une exécution locale de 12 s par variante, le p95 atteint 52,5 ms et 52,7 ms, avec respectivement 543 440 et 534 646 triangles au maximum et 86 et 85 appels de dessin au maximum. Ces valeurs constituent la référence initiale du parcours.
+
+**Optimisation du terrain en 64 × 64 et 88 × 88.** Quand les quatre voisins couvrent les flancs d’une cellule, le rendu dessine seulement son dessus et son dessous. Les bords de carte, les marches et les ouvertures du métro gardent leurs faces exposées. Les coupes et les exports utilisent toujours les voxels complets.
+
+Sur le même Mac et le parcours PORT8 ci-dessus, le p95 avant modification était de 45,4 et 62,7 ms (variantes 0 et 1). Deux passages après modification donnent 29,3 et 45,3 ms, puis 41,5 et 58,4 ms. Le pic baisse d’environ 46 600 triangles par variante, avec 30 appels de dessin supplémentaires. Ces mesures concernent ce parcours et cette machine. Le découpage des bâtiments en tuiles et les niveaux de détail à distance restent des pistes distinctes.
 
 ---
 

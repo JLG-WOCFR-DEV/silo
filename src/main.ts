@@ -29,12 +29,12 @@ import { buildSiloShell } from './world/siloShell';
 import { setupGUI } from './ui/controls';
 import type { GUIHandlers } from './ui/controls';
 import { savePNG } from './ui/exportPng';
-import { sampleCameraPath, type CameraPath, applyBootState, shareLink, syncUrl } from './ui/url';
+import { MIN_CAMERA_ZOOM, sampleCameraPath, type CameraPath, applyBootState, shareLink, syncUrl } from './ui/url';
 import { getQuery, onExternalQuery, setQuery } from './ui/host';
 import { readCam, dropCam, shareQuery } from './ui/url';
 import { guiBridge } from './ui/controls';
 import type { FollowKind } from './ui/controls';
-import { BUILD_SECONDS, Construction, setEraYear } from './render/construction';
+import { BUILD_SECONDS, Construction, setContactShade, setEraYear } from './render/construction';
 import { setGeometryEra } from './render/sectionGeometry';
 import { ERA_MAX, ERA_MIN, ERA_SWEEP_SECONDS, LAYER_YEAR, eraFlood, eraPeriod, eraPresence } from './core/era';
 import { CityEvents } from './render/events';
@@ -57,11 +57,13 @@ import {
 import type { BuildingAction } from './world/edits';
 import { addToAtlas, renderAtlas } from './ui/atlas';
 import { drawPoster, VIEW_H, VIEW_W } from './ui/poster';
+import { previewPoster, savePoster, type PosterPrint } from './ui/posterPreview';
 import { exportGLB, exportSTL } from './ui/export3d';
 import { download } from './ui/download';
 import { plateSlug } from './ui/identityPlate';
 import { STEP, WATER_LEVEL } from './types';
 import { recordWebm } from './ui/exportWebm';
+import { buildChronicle, chronicleCaption, type Milestone } from './ui/chronicle';
 import { browserLang, setActiveLang, t } from './ui/i18n';
 import { applyLook } from './ui/looks';
 import { applyScene } from './ui/gallery';
@@ -73,6 +75,8 @@ import { WaterMirror } from './render/waterMirror';
 import { SectionCut } from './render/sectionCut';
 import type { ViewPreset } from './render/sceneSetup';
 import { setupStudioHud, studioHudBridge } from './ui/studioHud';
+import { makePlinth } from './render/plinth';
+import { openingQuery } from './ui/opening';
 
 const app = document.getElementById('app') as HTMLElement;
 const guiRoot = document.getElementById('gui-root') as HTMLElement;
@@ -84,10 +88,15 @@ const veilLabel = veil.querySelector('span') as HTMLElement;
 const fpsEl = document.getElementById('fps') as HTMLElement;
 const minimapEl = document.getElementById('minimap') as HTMLCanvasElement | null;
 
+const bootQuery = new URLSearchParams(getQuery());
+let revealNext = [...bootQuery.keys()].every(key => key === 'lang');
+let revealing = false;
 const state = defaultState();
+const bootLang = bootQuery.get('lang');
+state.lang = bootLang === 'en' || bootLang === 'fr' ? bootLang : browserLang();
+if (revealNext) setQuery(openingQuery(state.lang));
 applyBootState(state);
 setGrid(state.gridSize);
-if (!new URLSearchParams(getQuery()).has('lang')) state.lang = browserLang();
 setActiveLang(state.lang);
 
 let sceneKit: SceneKit;
@@ -146,6 +155,22 @@ const sectionCut = new SectionCut(sceneKit.renderer, sceneKit.scene);
 const tmpInk = new THREE.Color();
 const rainSkyFallback = new THREE.Color('#8293a6');
 const construction = new Construction();
+const plinth = makePlinth();
+sceneKit.scene.add(plinth);
+const cityPlate = document.getElementById('city-plate') as HTMLElement;
+const plateName = cityPlate.querySelector('h1') as HTMLElement;
+const plateMeta = cityPlate.querySelector('p') as HTMLElement;
+const nextScene = cityPlate.querySelector('[data-next-scene]') as HTMLButtonElement;
+const mapToggle = cityPlate.querySelector('[data-map-toggle]') as HTMLButtonElement;
+let mapOpen = false;
+nextScene.addEventListener('click', () => {
+  if (!building) openLink(openingQuery(state.lang, state.seed), true);
+});
+mapToggle.addEventListener('click', () => {
+  mapOpen = !mapOpen;
+  refreshCityPlate();
+  drawMinimap();
+});
 const walk = new WalkController(sceneKit.renderer.domElement, () => {
   setWalk(false);
   guiBridge.resetModes('walk');
@@ -184,6 +209,7 @@ const editHistory = new EditHistory(state.edits);
 let pendingSelectKey: string | null = null;
 
 let current: CityModel | null = null;
+let chronicle: Milestone[] = [];
 let cardBuilding: Building | null = null;
 let eraSweep: { t: number; record: boolean } | null = null;
 let sectionEra = state.era;
@@ -247,6 +273,13 @@ function toggleShell(): void {
 }
 
 function syncSection(): void {
+  const display = Boolean(current && state.plinth && !shellShown() && state.wireframe !== 'ink');
+  setContactShade(display);
+  plinth.visible = display && state.section === 'off';
+  plinth.scale.set(GRID * CELL, 1, GRID * CELL);
+  plinth.position.y = revealing
+    ? -2 * (1 - THREE.MathUtils.smoothstep(construction.progress, 0, 0.23))
+    : 0;
   if (state.section !== 'off') {
     current?.group.scale.setScalar(1);
     waterMirror.mesh.visible = false;
@@ -282,16 +315,25 @@ function applyEra(): void {
   setGeometryEra(era);
   if (era === shownEra) return;
   shownEra = era;
+  refreshCityPlate();
   if (current) current.walk.era = era;
   attachStacks();
   holo.setEnabled(state.neon && eraBuilt(LAYER_YEAR.neon));
   zeppelin.setEnabled(state.zeppelin && !construction.active && zeppelinEra());
   applyShellState();
   if (cardBuilding && !eraBuilt(cardBuilding.year)) closeCard();
+  refreshEraStamp();
+}
+
+function refreshEraStamp(): void {
+  const era = state.era;
   if (eraStamp) {
     eraStamp.classList.toggle('open', era > 0);
     const yearEl = eraStamp.querySelector('b');
     const nameEl = eraStamp.querySelector('span');
+    const chapterEl = eraStamp.querySelector('small');
+    const caption = chronicleCaption(chronicle, era, state.lang);
+    if (chapterEl && chapterEl.textContent !== caption) chapterEl.textContent = caption;
     if (yearEl) yearEl.textContent = String(era);
     if (nameEl) nameEl.textContent = t().eraPeriods[eraPeriod(era)];
   }
@@ -340,19 +382,25 @@ function drawEraStamp(ctx: CanvasRenderingContext2D, w: number, h: number): void
   const font = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
   const year = String(state.era);
   const period = t().eraPeriods[eraPeriod(state.era)];
+  const chapter = chronicleCaption(chronicle, state.era, state.lang);
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.font = `600 ${Math.round(44 * k)}px ${font}`;
-  const boxW = Math.max(ctx.measureText(year).width, period.length * 9 * k) + 32 * k;
-  const boxH = 74 * k;
+  const yearWidth = ctx.measureText(year).width;
+  const smallFont = `400 ${Math.round(10 * k)}px ${font}`;
+  ctx.font = smallFont;
+  const boxW = Math.max(yearWidth, period.length * 9 * k, ctx.measureText(chapter).width) + 32 * k;
+  const boxH = (chapter ? 90 : 74) * k;
   const top = 12 * k;
   ctx.fillStyle = dark ? 'rgba(20,20,22,0.74)' : 'rgba(234,232,228,0.74)';
   ctx.fillRect(w / 2 - boxW / 2, top, boxW, boxH);
   ctx.fillStyle = dark ? '#e6e3dc' : '#1a1a1c';
+  ctx.font = `600 ${Math.round(44 * k)}px ${font}`;
   ctx.fillText(year, w / 2, top + 46 * k);
-  ctx.font = `400 ${Math.round(10 * k)}px ${font}`;
+  ctx.font = smallFont;
   ctx.fillText(period.split('').join(String.fromCharCode(8202)), w / 2, top + 64 * k);
+  if (chapter) ctx.fillText(chapter, w / 2, top + 80 * k);
   ctx.restore();
 }
 
@@ -385,8 +433,37 @@ function applyClockAndSeason(): void {
   kit.setSeason(state.season);
 }
 
+function refreshCityPlate(): void {
+  document.body.classList.toggle('maquette', state.plinth);
+  document.body.classList.toggle('map-open', mapOpen);
+  cityPlate.hidden = !state.plinth;
+  if (!state.plinth) return;
+  const fr = state.lang === 'fr';
+  const topology = {
+    grid: fr ? 'Trame urbaine' : 'Urban grid',
+    radial: fr ? 'Citadelle radiale' : 'Radial citadel',
+    archipelago: fr ? 'Archipel' : 'Archipelago',
+    arcology: fr ? 'Arcologie' : 'Arcology'
+  };
+  plateName.textContent = cityName(state.seed).toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
+  plateMeta.textContent = [
+    topology[state.topology],
+    state.variant ? `${state.seed} #${state.variant}` : state.seed,
+    state.era || (state.sky === 'clock' ? formatClock(state.hour) : '')
+  ].filter(Boolean).join(' · ');
+  nextScene.textContent = fr ? 'Autre maquette' : 'Next model';
+  mapToggle.textContent = fr ? 'Plan' : 'Map';
+  mapToggle.setAttribute('aria-expanded', String(mapOpen));
+}
+
+function frameMaquette(): void {
+  const aspect = window.innerWidth / window.innerHeight;
+  const zoom = Math.max(MIN_CAMERA_ZOOM, (44 / state.gridSize) * Math.min(0.74, aspect * 0.56));
+  sceneKit.setView({ az: 39, el: 34, zoom, x: 0, y: 3, z: 0 });
+}
+
 function drawMinimap(): void {
-  if (!minimapEl) return;
+  if (!minimapEl || (state.plinth && !mapOpen)) return;
   paintMinimap(minimapEl, current, state.wireframe === 'ink', sky.nightMix > 0.5);
 }
 
@@ -451,15 +528,21 @@ function regenerate(): void {
   worker?.terminate();
   worker = null;
   const requested = { ...state };
+  const reveal = revealNext;
+  revealNext = false;
+  nextScene.setAttribute('aria-disabled', 'true');
   leaveImmersion();
   building = true;
   veilLabel.title = '';
-  veilLabel.textContent = t().drawing;
+  veilLabel.textContent = reveal
+    ? (state.lang === 'fr' ? 'Préparation de la maquette…' : 'Preparing the maquette…')
+    : t().drawing;
   veil.classList.toggle('rebuilding', Boolean(current));
   veil.classList.remove('done');
 
   function fail(error: unknown): void {
     building = false;
+    nextScene.removeAttribute('aria-disabled');
     veilLabel.title = String(error);
     veilLabel.textContent = state.lang === 'fr' ? 'Échec de la génération' : 'City generation failed';
     setTimeout(() => { if (generation === request) veil.classList.add('done'); }, 2400);
@@ -472,6 +555,7 @@ function regenerate(): void {
     setGrid(requested.gridSize);
     try {
       current = packet ? unpackCity(packet, kit) : generator.build(requested);
+      chronicle = buildChronicle(current);
       generatedByWorker = Boolean(packet);
     } catch (error) {
       setGrid(oldSize);
@@ -483,7 +567,13 @@ function regenerate(): void {
     closeCard();
     sceneKit.stopFollow();
     shellGroup?.scale.set(GRID / 44, 1, GRID / 44);
-    if ((oldSize !== GRID || (!previous && GRID !== 44)) && !readCam()) sceneKit.fitTo(current.group);
+    if (!readCam()) {
+      if (state.plinth && (reveal || !previous || oldSize !== GRID)) frameMaquette();
+      else if (oldSize !== GRID || (!previous && GRID !== 44)) sceneKit.fitTo(current.group);
+    }
+    if (state.plinth || reducedMotion.matches) {
+      current.born = performance.now() - 700;
+    }
     zeppelin.reseed(createRng(state.seed, 'air'));
     sceneKit.scene.add(current.group);
     if (previous) {
@@ -544,6 +634,11 @@ function regenerate(): void {
       guiBridge.resetModes('walk');
     }
 
+    if (reveal && state.plinth && state.era === 0 && state.section === 'off' && !reducedMotion.matches) {
+      revealing = true;
+      construction.start(1.5);
+      zeppelin.setEnabled(false);
+    }
     applyWireframe();
     applyHourLife();
     drawMinimap();
@@ -561,6 +656,7 @@ function regenerate(): void {
 
     veil.classList.add('done');
     building = false;
+    nextScene.removeAttribute('aria-disabled');
     setTimeout(() => {
       if (current && performance.now() - current.born > 800) {
         current.group.scale.setScalar(1);
@@ -606,7 +702,7 @@ function refreshFrame(): void {
   kit.setNight(state.lights ? sky.nightMix : 0);
   traffic.setNight(state.lights ? sky.nightMix : 0, kit.palette.nightGlow);
   applyPrint();
-  sky.applyLights(sceneKit.sun, sceneKit.hemi);
+  sky.applyLights(sceneKit.sun, sceneKit.hemi, state.plinth && !state.shell);
   applyShellLook();
   stepStorm(4);
   stepEvents(4);
@@ -731,6 +827,13 @@ function currentEvent(): ReturnType<typeof resolveEvent> {
   return resolveEvent(state.event, eventHour(state.sky, state.hour, sky.nightMix), state.season);
 }
 
+function displayedWaterHeight(): number {
+  // En présentation, l'eau affleure au-dessus des cellules basses du socle.
+  return state.plinth && !shellShown() && state.section === 'off' && state.wireframe !== 'ink'
+    ? waterHeight + 0.34
+    : waterHeight;
+}
+
 /** Avance l'événement en cours et l'applique à l'eau, au brouillard, à l'éclairage et à la foule. */
 function stepEvents(dt: number): void {
   events.set(currentEvent());
@@ -742,9 +845,12 @@ function stepEvents(dt: number): void {
   life.setWaterLift(lift);
   life.setMarket(events.current === 'market', state.era);
   traffic.setWaterHeight(waterHeight);
-  waterMirror.mesh.position.y = WATER_LEVEL * STEP - 0.24 + lift;
+  const surfaceY = displayedWaterHeight();
+  waterMirror.mesh.position.y = surfaceY + 0.04;
   if (current) {
-    current.water.position.y = waterHeight;
+    current.water.position.y = revealing
+      ? THREE.MathUtils.lerp(0, surfaceY, THREE.MathUtils.smoothstep(construction.progress, 0.12, 0.42))
+      : surfaceY;
     current.water.visible = state.wireframe !== 'ink' || immersion.mode === 'barge' || lift > 0.05;
   }
   const power = events.power;
@@ -777,6 +883,11 @@ function stopConstruction(): void {
 }
 
 function endConstruction(): void {
+  if (revealing) {
+    revealing = false;
+    plinth.position.y = 0;
+    if (current) current.water.position.y = displayedWaterHeight();
+  }
   applyWireframe();
   shownEra = -1;
   applyEra();
@@ -1274,46 +1385,52 @@ function cityMeta(): string {
   ].join('  ·  ');
 }
 
-async function makePoster(): Promise<void> {
+function capturePoster(): PosterPrint {
   const model = current;
   if (!model || building) throw new Error('no city');
   stopConstruction();
   const copy = t();
   let out: HTMLCanvasElement | null = null;
+  const highlightWasVisible = highlight.visible;
   highlight.visible = false;
-  sceneKit.capture(VIEW_W, VIEW_H, (view) => {
-    const standing = state.era > 0 ? { ...model, buildings: model.buildings.filter((b) => eraBuilt(b.year)) } : model;
-    out = drawPoster(view, standing, {
-      brand: copy.plateBrand,
-      name: cityName(state.seed),
-      seed: state.variant > 0 ? `${state.seed} #${state.variant}` : state.seed,
-      meta: cityMeta(),
-      plan: copy.posterPlan,
-      section: copy.posterSection,
-      legend: copy.posterLegend,
-      figures: copy.posterFigures,
-      items: {
-        water: copy.minimapWater,
-        road: copy.minimapRoad,
-        rail: copy.minimapRail,
-        metro: copy.minimapMetro,
-        train: copy.minimapTrain
-      },
-      stats: {
-        buildings: copy.statBuildings,
-        tallest: copy.statTallest,
-        bridges: copy.statBridges,
-        markets: copy.statMarkets,
-        districts: copy.statDistricts,
-        metro: copy.statMetro
-      }
-    }, { night: sky.nightMix > 0.5, ink: state.wireframe === 'ink' });
-  }, overlayPaper);
-  highlight.visible = cardEl.classList.contains('open');
-  const canvas = out as HTMLCanvasElement | null;
-  const blob = canvas ? await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png')) : null;
-  if (!blob) throw new Error('poster');
-  await download(blob, `${plateSlug(cityName(state.seed), state.seed)}-a3.png`);
+  try {
+    sceneKit.capture(VIEW_W, VIEW_H, (view) => {
+      const standing = state.era > 0 ? { ...model, buildings: model.buildings.filter((b) => eraBuilt(b.year)) } : model;
+      out = drawPoster(view, standing, {
+        brand: copy.plateBrand,
+        name: cityName(state.seed),
+        seed: state.variant > 0 ? `${state.seed} #${state.variant}` : state.seed,
+        meta: cityMeta(),
+        plan: copy.posterPlan,
+        section: copy.posterSection,
+        legend: copy.posterLegend,
+        figures: copy.posterFigures,
+        items: {
+          water: copy.minimapWater,
+          road: copy.minimapRoad,
+          rail: copy.minimapRail,
+          metro: copy.minimapMetro,
+          train: copy.minimapTrain
+        },
+        stats: {
+          buildings: copy.statBuildings,
+          tallest: copy.statTallest,
+          bridges: copy.statBridges,
+          markets: copy.statMarkets,
+          districts: copy.statDistricts,
+          metro: copy.statMetro
+        }
+      }, { night: sky.nightMix > 0.5, ink: state.wireframe === 'ink' });
+    }, overlayPaper);
+  } finally {
+    highlight.visible = highlightWasVisible;
+  }
+  if (!out) throw new Error('poster');
+  return { canvas: out, filename: `${plateSlug(cityName(state.seed), state.seed)}-a3.png` };
+}
+
+async function makePoster(): Promise<void> {
+  await savePoster(capturePoster());
 }
 
 async function export3d(kind: 'glb' | 'stl'): Promise<void> {
@@ -1353,7 +1470,7 @@ document.querySelectorAll<HTMLSpanElement>('#mv-labels span').forEach((sp) => {
 });
 
 /** Ouvre une ville partagée sans recharger la page. */
-function openLink(query: string): void {
+function openLink(query: string, reveal = false): void {
   leavePerspective();
   stopConstruction();
   const lang = state.lang;
@@ -1388,6 +1505,9 @@ function openLink(query: string): void {
   sceneKit.setRotation(state.rotation, state.orbitSpeed);
   const cam = readCam();
   if (cam) sceneKit.setView(cam);
+  else if (state.plinth) frameMaquette();
+  revealNext = reveal;
+  mapOpen = false;
   setTimeout(() => bindGUI(), 0);
   regenerate();
 }
@@ -1543,6 +1663,8 @@ function bindGUI(): void {
       }
       syncSection();
       syncUrl(state);
+      guiBridge.syncSection();
+      studioHudBridge.refresh();
     },
     walkChanged: setWalk,
     sculptChanged: setSculpt,
@@ -1612,7 +1734,9 @@ function bindGUI(): void {
       }),
     langChanged: () => {
       setActiveLang(state.lang);
+      refreshEraStamp();
       refreshImmersionCopy();
+      refreshCityPlate();
       renderSculptBar();
       syncUrl(state);
       setTimeout(() => bindGUI(), 0);
@@ -1620,6 +1744,7 @@ function bindGUI(): void {
   };
   setupGUI(guiRoot, state, handlers);
   setupStudioHud(studioRoot, commandRoot, compareRoot, state, handlers, {
+    posterPreview: () => previewPoster(capturePoster, state.lang),
     view: () => sceneKit.getView(),
     position: () => pathPosition,
     seek: (path, seconds) => {
@@ -1672,6 +1797,12 @@ regenerate();
 const clock = new THREE.Timer();
 let fpsAcc = 0;
 let fpsFrames = 0;
+const stopReveal = (): void => { if (revealing) stopConstruction(); };
+document.addEventListener('pointerdown', stopReveal, { capture: true });
+document.addEventListener('keydown', stopReveal, { capture: true });
+document.addEventListener('click', stopReveal, { capture: true });
+reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) stopReveal(); });
+
 const EASE_C1 = 1.70158;
 const EASE_C3 = EASE_C1 + 1;
 
@@ -1693,7 +1824,7 @@ function animate(): void {
     }
   }
 
-  if (current && state.section === 'off') {
+  if (current && state.section === 'off' && !state.plinth && !reducedMotion.matches) {
     const t = (performance.now() - current.born) / 700;
     if (t < 1) {
       const p = t - 1;
@@ -1704,6 +1835,9 @@ function animate(): void {
     }
   }
 
+  if (current && (state.plinth || reducedMotion.matches) && current.group.scale.x !== 1) {
+    current.group.scale.setScalar(1);
+  }
   if (!pathRun && current) sceneKit.adapt(raw);
   sceneKit.update();
   // Temps réel : la durée du chantier doit coller à celle de la vidéo, même à bas FPS.
@@ -1718,7 +1852,7 @@ function animate(): void {
   kit.setNight(state.lights ? sky.nightMix : 0);
   traffic.setNight(state.lights ? sky.nightMix : 0, kit.palette.nightGlow);
   applyPrint();
-  sky.applyLights(sceneKit.sun, sceneKit.hemi);
+  sky.applyLights(sceneKit.sun, sceneKit.hemi, state.plinth && !state.shell);
   applyShellLook();
   stepStorm(dt);
   stepEraSweep(raw);

@@ -2,9 +2,12 @@
 import type { AppState } from '../core/state';
 import { randomSeedString } from '../core/rng';
 import { PALETTES } from '../render/palettes';
-import type { PaletteId, StyleMode, TopologyMode } from '../types';
+import type { PaletteId, SectionMode, StyleMode, TopologyMode } from '../types';
 import type { ViewPreset } from '../render/sceneSetup';
-import type { GUIHandlers } from './controls';
+import { selectSection, type GUIHandlers } from './controls';
+import { SECTION_MAX, SECTION_MIN } from '../types';
+import { mapLabel } from './identityPlate';
+import { t } from './i18n';
 import { SCENES } from './gallery';
 import { applyIntentPatch, setupCommandPalette } from './commandPalette';
 import type { IntentResult, StudioCommand } from './commandPalette';
@@ -16,6 +19,14 @@ import type { ImmersiveView } from './drone';
 
 type TabId = 'explore' | 'compose' | 'time' | 'camera' | 'draws';
 
+const DOCK_ICONS: Record<TabId, string> = {
+  explore: '<path d="m2 4 5-2 6 2 5-2v12l-5 2-6-2-5 2zM7 2v12m6-10v12"/>',
+  compose: '<path d="m10 2 8 4-8 4-8-4zm-8 8 8 4 8-4M2 14l8 4 8-4"/>',
+  time: '<circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10l3 2"/>',
+  camera: '<path d="M2.5 6V3.5H6m8 0h3.5V6m0 8v2.5H14m-8 0H2.5V14"/><circle cx="10" cy="10" r="3"/>',
+  draws: '<path d="M5 6V2.5h11.5V14H13m0 3.5H2.5V6H13zM5 13l2.5-2.5L10 13"/>'
+};
+
 interface StudioHudOptions {
   view(): CamView | null;
   play(path: CameraPath): void;
@@ -25,6 +36,7 @@ interface StudioHudOptions {
   position(): number;
   report(): string;
   capture(): string;
+  posterPreview(): void;
   immersive(mode: ImmersiveView): boolean;
 }
 
@@ -129,6 +141,9 @@ export function setupStudioHud(
   const signal = hudAbort.signal;
   const lang = state.lang;
   const copy = COPY[lang];
+  const fr = lang === 'fr';
+  const sectionName = fr ? 'Coupe 3D' : '3D section';
+  const posterName = fr ? 'Atelier A3' : 'A3 print studio';
   const immersiveLabels = IMMERSION_LABELS[lang];
   const immersiveViews: ImmersiveView[] = ['drone', 'train', 'barge'];
   const soundLabel = lang === 'fr' ? 'Audio 3D' : 'Spatial audio';
@@ -175,6 +190,11 @@ export function setupStudioHud(
     state.look = value;
     h.lookChanged();
   });
+  const setCut = (mode: SectionMode): void => {
+    selectSection(state, mode);
+    h.sectionChanged();
+    root.querySelector<HTMLButtonElement>(`[data-section-mode="${mode}"]`)?.focus();
+  };
   const setView = (value: ViewPreset): void => applySimple(() => h.presetChanged(value));
   const setVariant = (value: number): void => applySimple(() => {
     const next = Math.max(0, Math.min(999, value));
@@ -257,6 +277,11 @@ export function setupStudioHud(
     } },
     { id: 'atlas', label: lang === 'fr' ? 'Ouvrir l’Atlas' : 'Open Atlas', group: copy.tabs.draws, keywords: 'gallery galerie', run: h.atlasToggle },
     { id: 'save-atlas', label: lang === 'fr' ? 'Enregistrer dans l’Atlas' : 'Save to Atlas', group: copy.tabs.draws, run: () => { h.atlasSave(); } },
+    { id: 'section', label: sectionName, group: copy.tabs.compose, keywords: 'cut coupe trancher section', run: () => {
+      tab = 'compose';
+      setCut(state.section === 'off' ? 'cut-x' : state.section);
+    } },
+    { id: 'poster', label: posterName, group: copy.exports, keywords: 'print poster affiche aperçu preview a3', run: () => queueMicrotask(options.posterPreview) },
     { id: 'png', label: 'PNG', group: copy.exports, keywords: 'export image', run: h.savePNG },
     { id: 'svg', label: 'SVG', group: copy.exports, keywords: 'export vectoriel vector', run: () => { void h.exportSvg(); } },
     { id: 'glb', label: 'GLB', group: copy.exports, keywords: 'export 3d', run: () => { void h.export3d('glb'); } },
@@ -279,7 +304,7 @@ export function setupStudioHud(
       keywords: `architecture ${value}`, run: () => { state.style = value; h.regenerate(); }
     })),
     ...SCENES.map((scene) => ({
-      id: `scene-${scene.id}`, label: scene.id, group: lang === 'fr' ? 'Scènes' : 'Scenes',
+      id: `scene-${scene.id}`, label: mapLabel(t().scenes, scene.id), group: lang === 'fr' ? 'Scènes' : 'Scenes',
       keywords: `scene scène ${scene.look} ${scene.topology ?? ''}`, run: () => h.sceneChanged(scene.id)
     })),
     ...VIEWS.map((view) => ({
@@ -329,6 +354,12 @@ export function setupStudioHud(
     <div class="studio-segments">
       ${([44, 64, 88] as const).map(size => button(`${size} × ${size}`, `data-size="${size}" aria-pressed="${state.gridSize === size}" ${state.map ? 'disabled' : ''}`)).join('')}
     </div>
+    <label class="studio-field">${fr ? 'Scènes de la galerie' : 'Gallery scenes'}
+      <select data-gallery>
+        <option value="">${fr ? 'Choisir une scène…' : 'Choose a scene…'}</option>
+        ${SCENES.map(scene => `<option value="${scene.id}">${mapLabel(t().scenes, scene.id)}</option>`).join('')}
+      </select>
+    </label>
     <h2>${lang === 'fr' ? 'Carte réelle' : 'Real map'}</h2>
     <div class="studio-actions">
       ${button(lang === 'fr' ? 'Importer un GeoJSON' : 'Import GeoJSON', 'data-action="import-map"')}
@@ -343,6 +374,22 @@ export function setupStudioHud(
     </div>`;
 
   const renderCompose = (): string => `
+    <h2>${sectionName}</h2>
+    <div class="studio-segments">
+      ${([
+        ['off', fr ? 'Entière' : 'Whole'],
+        ['cut-x', fr ? 'Verticale X' : 'Vertical X'],
+        ['cut-z', fr ? 'Verticale Z' : 'Vertical Z'],
+        ['cut-y', fr ? 'Horizontale' : 'Horizontal']
+      ] as const).map(([mode, label]) => button(label, `data-section-mode="${mode}" aria-pressed="${state.section === mode}"`)).join('')}
+    </div>
+    ${state.section === 'off' ? '' : `
+      <div class="studio-cut">
+        <label for="studio-cut-offset">${fr ? 'Position du plan' : 'Plane position'} <output aria-hidden="true" data-cut-value>${state.sectionOffset}</output>
+          <input id="studio-cut-offset" type="range" data-cut-offset min="${SECTION_MIN}" max="${SECTION_MAX}" step="0.1" value="${state.sectionOffset}">
+        </label>
+        ${button(fr ? 'Inverser' : 'Reverse', `data-action="cut-flip" aria-pressed="${state.sectionFlip}"`)}
+      </div>`}
     <h2>${copy.palette}</h2>
     <div class="studio-thumbs palette-thumbs">
       ${(Object.keys(PALETTES) as PaletteId[]).map((value) => {
@@ -361,6 +408,9 @@ export function setupStudioHud(
           data-look="${value}" aria-pressed="${state.look === value}">
           <i aria-hidden="true"></i><span>${label}</span>
         </button>`).join('')}
+    </div>
+    <div class="studio-actions">
+      ${button(lang === 'fr' ? 'Socle maquette' : 'Model base', `data-action="plinth" aria-pressed="${state.plinth}"`)}
     </div>`;
 
   const renderTime = (): string => `
@@ -383,7 +433,6 @@ export function setupStudioHud(
     </div>`;
 
 
-  const fr = lang === 'fr';
   function pathPanel(): string {
     const path = decodeCameraPath(state.cameraPath);
     const active = options.playing();
@@ -432,6 +481,7 @@ export function setupStudioHud(
     </div>
     <h2>${copy.exports}</h2>
     <div class="studio-segments">
+      ${button(posterName, 'data-action="poster"')}
       ${button('PNG', 'data-action="png"')}${button('SVG', 'data-action="svg"')}
       ${button('GLB', 'data-action="glb"')}${button('STL', 'data-action="stl"')}
     </div>`;
@@ -441,8 +491,10 @@ export function setupStudioHud(
   };
 
   function render(): void {
+    const before = root.querySelector<HTMLElement>('.studio-panel-body');
+    const scroll = before?.closest<HTMLElement>('.studio-panel')?.dataset.panel === tab ? before?.scrollTop ?? 0 : 0;
     root.innerHTML = `
-      ${tab ? `<section class="studio-panel" id="studio-panel" aria-label="${copy.tabs[tab]}">
+      ${tab ? `<section class="studio-panel" id="studio-panel" data-panel="${tab}" aria-label="${copy.tabs[tab]}">
         <div class="studio-panel-head">
           <span>${copy.tabs[tab]}</span>
           <button type="button" data-action="expert" aria-pressed="${document.body.classList.contains('expert')}">${copy.expert}</button>
@@ -451,18 +503,24 @@ export function setupStudioHud(
       </section>` : ''}
       <nav class="studio-dock" aria-label="Studio">
         ${(Object.keys(copy.tabs) as TabId[]).map((value) => `
-          <button type="button" data-tab="${value}" aria-controls="studio-panel" aria-pressed="${tab === value}">
-            <i aria-hidden="true"></i><span>${copy.tabs[value]}</span>
+          <button type="button" data-tab="${value}" ${tab === value ? 'aria-controls="studio-panel"' : ''} aria-pressed="${tab === value}">
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">${DOCK_ICONS[value]}</svg><span>${copy.tabs[value]}</span>
           </button>`).join('')}
         <button type="button" class="command-trigger" data-action="commands" aria-label="${copy.commands}"><span>⌘K</span></button>
       </nav>`;
+    if (scroll) root.querySelector('.studio-panel-body')?.scrollTo(0, scroll);
   }
 
   root.addEventListener('click', (event) => {
     const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
     if (!target) return;
     const nextTab = target.dataset.tab as TabId | undefined;
-    if (nextTab) { tab = tab === nextTab ? null : nextTab; render(); return; }
+    if (nextTab) {
+      tab = tab === nextTab ? null : nextTab;
+      render();
+      root.querySelector<HTMLButtonElement>(`[data-tab="${nextTab}"]`)?.focus();
+      return;
+    }
     if (target.dataset.size) {
       const size = Number(target.dataset.size);
       if (!state.map && size !== state.gridSize && (size === 44 || size === 64 || size === 88)) {
@@ -479,10 +537,8 @@ export function setupStudioHud(
       render();
       return;
     }
+    if (target.dataset.sectionMode) { setCut(target.dataset.sectionMode as SectionMode); return; }
     if (target.dataset.look) { setLook(target.dataset.look as AppState['look']); return; }
-    if (target.dataset.sky) {
-      state.sky = target.dataset.sky as AppState['sky']; h.skyChanged(); render(); return;
-    }
     if (target.dataset.view) { setView(target.dataset.view as ViewPreset); return; }
     if (target.dataset.immersive) { enterImmersion(target.dataset.immersive as ImmersiveView); return; }
     if (target.dataset.cityEvent) { setEvent(target.dataset.cityEvent as StudioEvent); return; }
@@ -512,6 +568,16 @@ export function setupStudioHud(
       case 'walk': h.walkChanged(true); break;
       case 'sculpt': h.sculptChanged(true); break;
       case 'atlas': h.atlasToggle(); break;
+      case 'cut-flip':
+        state.sectionFlip = !state.sectionFlip;
+        h.sectionChanged();
+        root.querySelector<HTMLButtonElement>('[data-action="cut-flip"]')?.focus();
+        break;
+      case 'plinth':
+        state.plinth = !state.plinth;
+        h.printChanged();
+        root.querySelector<HTMLButtonElement>('[data-action="plinth"]')?.focus();
+        break;
       case 'rain': state.rain = !state.rain; h.rainChanged(state.rain); render(); break;
       case 'era-sweep': h.eraSweep(false); break;
       case 'fit': h.fit(); break;
@@ -521,6 +587,7 @@ export function setupStudioHud(
       case 'new': state.seed = randomSeedString(); state.variant = 0; state.edits = ''; h.regenerate(); break;
       case 'derive': setVariant((state.variant + 1) % 1000); break;
       case 'compare': compare(); break;
+      case 'poster': options.posterPreview(); break;
       case 'png': h.savePNG(); break;
       case 'svg': void h.exportSvg(); break;
       case 'glb': void h.export3d('glb'); break;
@@ -530,6 +597,11 @@ export function setupStudioHud(
 
   root.addEventListener('input', (event) => {
     const range = event.target as HTMLInputElement;
+    if (range.hasAttribute('data-cut-offset')) {
+      const out = root.querySelector('[data-cut-value]');
+      if (out) out.textContent = range.value;
+      return;
+    }
     if (range.hasAttribute('data-path-seek')) {
       const pathCursor = Number(range.value);
       options.seek(decodeCameraPath(state.cameraPath), pathCursor);
@@ -545,6 +617,21 @@ export function setupStudioHud(
   }, { signal });
   root.addEventListener('change', async (event) => {
     const range = event.target as HTMLInputElement;
+    if (range.matches('select[data-gallery]')) {
+      if (range.value) {
+        h.sceneChanged(range.value);
+        root.querySelector<HTMLSelectElement>('[data-gallery]')?.focus();
+      }
+      return;
+    }
+    if (range.hasAttribute('data-cut-offset')) {
+      state.sectionOffset = range.valueAsNumber;
+      const out = root.querySelector('[data-cut-value]');
+      if (out) out.textContent = range.value;
+      h.sectionChanged();
+      root.querySelector<HTMLInputElement>('[data-cut-offset]')?.focus();
+      return;
+    }
     if (range.hasAttribute('data-path-seek')) return;
     if (range.type === 'range') h.eraChanged(true);
     if (range.hasAttribute('data-duration')) {

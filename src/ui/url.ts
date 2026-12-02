@@ -39,7 +39,7 @@ const ENUMS: Record<string, readonly string[]> = {
 
 const BOOLS: readonly string[] = [
   'metro', 'traffic', 'life', 'zeppelin', 'paper', 'annotations', 'greenery', 'rivers', 'lights', 'neon', 'clouds', 'smoke', 'storm', 'rain',
-  'sound', 'shell', 'fps', 'sectionFlip', 'miniature', 'wetSurfaces', 'interiors'
+  'sound', 'shell', 'fps', 'sectionFlip', 'miniature', 'plinth', 'wetSurfaces', 'interiors'
 ];
 
 const NUMS: Record<string, { min: number; max: number; int?: boolean }> = {
@@ -183,6 +183,8 @@ export function syncUrl(state: AppState): void {
   setQuery(q.toString());
 }
 
+export const MIN_CAMERA_ZOOM = 0.12;
+
 /** Point de vue partageable : angles en degrés, zoom, cible. */
 export interface CamView {
   az: number;
@@ -205,7 +207,7 @@ export function parseCam(raw: string | null): CamView | null {
   return {
     az: n[0] % 360,
     el: clamp(n[1], -5, 89.5),
-    zoom: clamp(n[2], 0.45, 6),
+    zoom: clamp(n[2], MIN_CAMERA_ZOOM, 6),
     x: clamp(n[3], -80, 80),
     y: clamp(n[4], -10, 60),
     z: clamp(n[5], -80, 80)

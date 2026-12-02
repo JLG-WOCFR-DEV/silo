@@ -10,7 +10,7 @@ import { t } from './i18n';
 import { normalizeSeed, parseShareInput } from './url';
 import { SECTION_MAX, SECTION_MIN } from '../types';
 import { ERA_MAX, ERA_MIN } from '../core/era';
-import type { PaletteId, StyleMode } from '../types';
+import type { PaletteId, SectionMode, StyleMode } from '../types';
 import { rollCityStyle } from '../architecture/styles';
 
 export interface GUIHandlers {
@@ -77,9 +77,18 @@ export type FollowKind = 'none' | 'ped' | 'car' | 'barge' | 'drone' | 'train';
 /** Permet à la scène de refléter un mode arrêté hors du pupitre. */
 export const guiBridge = {
   resetModes: (_which: 'walk' | 'follow' | 'tour' | 'sculpt'): void => undefined,
+  syncSection: (): void => undefined,
   /** Le balayage de la chronologie avance l'année hors du pupitre. */
   setEra: (_year: number, _sweeping: boolean): void => undefined
 };
+
+export function selectSection(state: AppState, mode: SectionMode, previous = state.section): void {
+  if (mode === previous) return;
+  state.section = mode;
+  if (mode === 'off') return;
+  if (mode === 'cut-y') state.sectionOffset = 12;
+  else if (previous === 'cut-y' || previous === 'off') state.sectionOffset = 0;
+}
 
 const session = {
   walk: false,
@@ -386,6 +395,7 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
   printF.add(state, 'printScale', 0.4, 2.5, 0.05).name(copy.printScale).onChange(() => h.printChanged());
   printF.add(state, 'printContrast', 0.35, 2.2, 0.05).name(copy.printContrast).onChange(() => h.printChanged());
   printF.add(state, 'printGrain', 0, 1, 0.01).name(copy.printGrain).onChange(() => h.printChanged());
+  printF.add(state, 'plinth').name(copy.plinth).onChange(() => h.printChanged());
   const miniature = printF.add(state, 'miniature').name(copy.miniature);
   const focus = printF.add(state, 'miniatureFocus', 0.2, 0.8, 0.01)
     .name(copy.miniatureFocus).onChange(() => h.printChanged());
@@ -423,13 +433,8 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
   exploreF.add(api, 'followNext').name(copy.followNext);
   exploreF.add(api, 'construct').name(copy.construct);
   let previousSection = state.section;
-  exploreF.add(state, 'section', copy.sections).name(copy.section).onChange(() => {
-    if (state.section !== 'off') {
-      if (state.section === 'cut-y' && previousSection !== 'cut-y') state.sectionOffset = 12;
-      else if (previousSection === 'cut-y' || previousSection === 'off') state.sectionOffset = 0;
-    }
-    previousSection = state.section;
-    syncSectionControls();
+  const cutAxis = exploreF.add(state, 'section', copy.sections).name(copy.section).onChange(() => {
+    selectSection(state, state.section, previousSection);
     h.sectionChanged();
   });
   const cutOffset = exploreF.add(state, 'sectionOffset', SECTION_MIN, SECTION_MAX, 0.1)
@@ -437,9 +442,12 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
   const cutFlip = exploreF.add(state, 'sectionFlip').name(copy.sectionFlip).onChange(() => h.sectionChanged());
   function syncSectionControls(): void {
     const off = state.section === 'off';
+    previousSection = state.section;
+    cutAxis.updateDisplay();
     cutOffset.disable(off).updateDisplay();
-    cutFlip.disable(off);
+    cutFlip.disable(off).updateDisplay();
   }
+  guiBridge.syncSection = syncSectionControls;
   syncSectionControls();
 
   const atlasBtn = worksF.add(api, 'atlasSave').name(copy.atlasSave);
@@ -603,7 +611,7 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const k = e.key.toLowerCase();
         if (k === 'z' && !e.shiftKey) {

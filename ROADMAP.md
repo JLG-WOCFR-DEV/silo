@@ -108,6 +108,31 @@ Sur le même Mac et le parcours PORT8 ci-dessus, le p95 avant modification étai
 
 ---
 
+## Ouverture maquette
+
+Sans ville dans l’URL, SILO ouvre sur **Iron Quay**, un archipel en lumière rasante. **Autre maquette** parcourt cinq compositions déterministes. Le cartouche indique le nom de la ville, sa topologie, sa graine et l’heure ou l’année affichée. Le bouton **Plan** donne accès à la minicarte.
+
+La scène se dévoile en 1,5 s avec la pousse existante du terrain et des bâtiments. Une interaction termine l’animation et la préférence de mouvement réduit affiche directement la ville. Le réglage **Socle maquette**, dans **Composer**, suit les liens de partage. Le socle compte un seul mesh et l’ombre de contact est approximée par sommet, sans passe d’occlusion supplémentaire. Le socle s’efface en coupe, en mode Encre et sous la coque.
+
+---
+
+## Studio, planche A3 et chronique
+
+- **Composer → Coupe 3D** donne accès aux axes, au déplacement du plan et à l’inversion. Le réglage rejoint les liens de partage et reste accessible dans le pupitre Expert.
+- **Explorer → Scènes de la galerie** charge les compositions existantes. Les cinq onglets du dock ont chacun une icône distincte.
+- **Tirages → Atelier A3** ouvre un aperçu de la planche avec vue, plan, coupe et légende. Le téléchargement PNG utilise cette même planche en 3508 × 4961 px.
+- La chronologie affiche le dernier jalon atteint, en français ou en anglais, dans le tampon de la ville et dans sa vidéo WebM. Elle utilise l’année du premier bâtiment et les dates des infrastructures présentes dans la ville générée.
+
+---
+
+### Pistes à prototyper
+
+- **Carte postale vidéo**. Le parcours caméra et l’incrustation WebM sont déjà disponibles. Le prototype doit les piloter avec le même temps écoulé et restaurer l’année ainsi que le cadrage après le téléchargement ou l’annulation.
+- **Cartes réelles embarquées**. Le format compact déjà utilisé dans les liens peut contenir les extraits sans requête réseau. Chaque scène de galerie devra garder une attribution lisible à sa source.
+- **Retour sonore des outils**. Le moteur audio s’ouvre déjà sur un geste explicite. Les premiers sons peuvent accompagner la validation d’un coup de sculpture et le passage d’un jalon, deux événements moins fréquents que le déplacement continu d’un curseur.
+
+---
+
 ## Invariants techniques & pièges à connaître pour Astra
 
 1. **Déterminisme `grid` + `edits === ''`** : `src/world/city.test.ts` et `e2e/app.spec.ts` vérifient qu’une même graine produit exactement les mêmes structures. Ne jamais consommer les RNG (`rTer`, `rRoad`, `rZone`, `rPar`, `rArch`) différemment pour le mode `grid` par défaut.

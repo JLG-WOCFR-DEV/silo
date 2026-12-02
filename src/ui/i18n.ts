@@ -46,6 +46,7 @@ export interface Copy {
   printContrast: string;
   printGrain: string;
   miniature: string;
+  plinth: string;
   miniatureFocus: string;
   neon: string;
   clouds: string;
@@ -226,6 +227,7 @@ const EN: Copy = {
   printContrast: 'CONTRAST',
   printGrain: 'GRAIN',
   miniature: 'MINIATURE',
+  plinth: 'MODEL BASE',
   miniatureFocus: 'FOCUS HEIGHT',
   neon: 'NEON · HOLO',
   clouds: 'CLOUDS',
@@ -494,6 +496,7 @@ const FR: Copy = {
   printContrast: 'CONTRASTE',
   printGrain: 'GRAIN',
   miniature: 'MODE MAQUETTE',
+  plinth: 'SOCLE MAQUETTE',
   miniatureFocus: 'ZONE NETTE',
   neon: 'NÉON · HOLO',
   clouds: 'NUAGES',

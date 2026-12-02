@@ -103,10 +103,12 @@ export class SkyController {
     hexLerp(p.daySun, p.nightSun, n, this.sunC);
   }
 
-  applyLights(sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight): void {
+  applyLights(sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, maquette = false): void {
     const p = this.kit.palette;
     const n = this.mix;
     const gold = this.mode === 'clock' ? goldenFromHour(this.hour) : 0;
+    // Lumière rasante sur le socle, avec retour à la pose historique hors maquette.
+    sun.position.set(70, 110 - (maquette ? gold * 72 : 0), 40);
     sun.intensity = this.kit.inkMode ? 1.6 + (0.7 - 1.6) * n : 2.3 + (0.55 - 2.3) * n + gold * 0.35;
     hexLerp(p.daySun, p.nightSun, n, this.sunC);
     if (gold > 0.05 && !this.kit.inkMode) this.sunC.lerp(new THREE.Color('#ffb070'), gold * 0.65);

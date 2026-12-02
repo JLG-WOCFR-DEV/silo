@@ -8,7 +8,8 @@ const uniforms = {
   uGrow: { value: 1 },
   uGrowOn: { value: 0 },
   /** Chronologie : année affichée, 0 = coupée. */
-  uEra: { value: 0 }
+  uEra: { value: 0 },
+  uContactShade: { value: 0 }
 };
 
 /** Année de la chronologie partagée par tous les matériaux (0 = tout est construit). */
@@ -16,10 +17,16 @@ export function setEraYear(year: number): void {
   uniforms.uEra.value = year;
 }
 
+/** Approximation de l’ombre de contact par la hauteur au-dessus du pied. */
+export function setContactShade(on: boolean): void {
+  uniforms.uContactShade.value = on ? 1 : 0;
+}
+
 const GLSL = /* glsl */ `
 uniform float uGrow;
 uniform float uGrowOn;
 uniform float uEra;
+uniform float uContactShade;
 attribute vec2 aGrow;
 attribute float aEra;
 float growDelta(vec3 w) {
@@ -63,6 +70,18 @@ export function installGrowth(mat: THREE.Material, ground = false): void {
         '#include <begin_vertex>',
         '#include <begin_vertex>\n transformed.y += growDelta((modelMatrix * vec4(transformed, 1.0)).xyz);'
       );
+    if (!ground && mat.vertexColors) {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+         #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+           if (uContactShade > 0.0 && aGrow.x > 0.0) {
+             float contact = 1.0 - smoothstep(0.0, 3.2, position.y - aGrow.y);
+             vColor.rgb *= 1.0 - 0.28 * contact;
+           }
+         #endif`
+      );
+    }
   };
   mat.customProgramCacheKey = () => `${prevKey()}|grow${ground ? 'G' : ''}`;
 }
@@ -76,6 +95,7 @@ function depthMaterial(ground: boolean): THREE.MeshDepthMaterial {
 export class Construction {
   private t = 0;
   private on = false;
+  private duration = BUILD_SECONDS;
   private depth = depthMaterial(false);
   private depthGround = depthMaterial(true);
 
@@ -96,7 +116,8 @@ export class Construction {
     });
   }
 
-  start(): void {
+  start(duration = BUILD_SECONDS): void {
+    this.duration = duration;
     this.t = 0;
     this.on = true;
     uniforms.uGrow.value = 0;
@@ -113,8 +134,8 @@ export class Construction {
   update(dt: number): boolean {
     if (!this.on) return false;
     this.t += dt;
-    uniforms.uGrow.value = Math.min(1, this.t / BUILD_SECONDS);
-    if (this.t < BUILD_SECONDS) return false;
+    uniforms.uGrow.value = Math.min(1, this.t / this.duration);
+    if (this.t < this.duration) return false;
     this.stop();
     return true;
   }

@@ -67,6 +67,7 @@ export interface AppState {
   printContrast: number;
   printGrain: number;
   miniature: boolean;
+  plinth: boolean;
   miniatureFocus: number;
   /** Chronologie : année affichée (1850–2150), 0 = ville actuelle complète. */
   era: number;
@@ -133,6 +134,7 @@ export function defaultState(): AppState {
     printContrast: 1,
     printGrain: 0.5,
     miniature: false,
+    plinth: false,
     miniatureFocus: 0.5,
     era: 0,
     neon: true,

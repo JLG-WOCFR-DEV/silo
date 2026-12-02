@@ -11,7 +11,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { OrbitSpeed, PrintMode, RotationMode } from '../types';
 import { PrintPass } from './printPass';
 import { t } from '../ui/i18n';
-import type { CamView } from '../ui/url';
+import { MIN_CAMERA_ZOOM, type CamView } from '../ui/url';
 
 const CAM_DISTANCE = 150;
 const TARGET = new THREE.Vector3(0, 6, 0);
@@ -144,7 +144,7 @@ export class SceneKit {
     this.controls.target.copy(TARGET);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.minZoom = 0.45;
+    this.controls.minZoom = MIN_CAMERA_ZOOM;
     this.controls.maxZoom = 6;
     this.controls.autoRotate = true;
     this.controls.addEventListener('start', () => {

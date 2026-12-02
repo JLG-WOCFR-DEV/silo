@@ -127,9 +127,14 @@ Quand le son est activé, un coup de sculpture qui modifie la ville produit un b
 
 ---
 
+### Carte postale vidéo
+
+Dans **Caméra**, enregistrer au moins deux cadrages et choisir la durée du parcours. **Tirages → Carte postale vidéo** filme ce parcours en WebM, de 1850 à 2150, avec l’année et le jalon de la ville en incrustation. La caméra et l’année suivent le même temps écoulé. La fin de l’export, le bouton **Annuler** et la touche **Échap** rendent le cadrage et l’année de départ. Le navigateur doit prendre en charge l’enregistrement WebM.
+
+Le parcours automatisé sur Mac filme quatre secondes dans Chrome. Il vérifie le mouvement de caméra, le changement d’année, l’absence de téléchargement après Échap et la production d’un fichier WebM après une prise complète. Dans les deux cas, il contrôle le cadrage, l’année et le lien partagé.
+
 ### Pistes à prototyper
 
-- **Carte postale vidéo**. Le parcours caméra et l’incrustation WebM sont déjà disponibles. Le prototype doit les piloter avec le même temps écoulé et restaurer l’année ainsi que le cadrage après le téléchargement ou l’annulation.
 - **Cartes réelles embarquées**. Le format compact déjà utilisé dans les liens peut contenir les extraits sans requête réseau. Chaque scène de galerie devra garder une attribution lisible à sa source.
 
 ---

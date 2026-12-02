@@ -188,6 +188,7 @@ let pathRun: { path: CameraPath; start: number; last: number; frames: number[]; 
 let pathReport = '';
 let measuredPath = '';
 let pathPosition = 0;
+let postcard: { path: CameraPath; start: number; cancel(): void } | null = null;
 
 function stopCameraPath(): void {
   if (!pathRun) return;
@@ -372,6 +373,59 @@ function toggleEraSweep(record: boolean): boolean {
     recordWebm(sceneKit.renderer.domElement, ERA_SWEEP_SECONDS + 1.5, drawEraStamp, name).catch(() => undefined);
   }
   return true;
+}
+
+/** Le parcours et l'année sont échantillonnés sur la même horloge, même à bas FPS. */
+function stepPostcard(): void {
+  if (!postcard) return;
+  const { path, start } = postcard;
+  const elapsed = Math.min(path.duration, (performance.now() - start) / 1000);
+  const view = sampleCameraPath(path, elapsed);
+  if (view) sceneKit.setView(view);
+  state.era = Math.round(ERA_MIN + (ERA_MAX - ERA_MIN) * elapsed / path.duration);
+  applyEra();
+}
+
+async function recordPostcard(path: CameraPath, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  const view = sceneKit.getView();
+  if (!current || !view || building || construction.active || eraSweep || pathRun || postcard ||
+      sceneKit.cinemaActive || sceneKit.following || sceneKit.flyActive || path.views.length < 2) {
+    throw new DOMException(state.lang === 'fr'
+      ? 'Terminez la lecture en cours et revenez à la vue orbitale pour filmer.'
+      : 'Finish playback and return to orbit view to record.', 'InvalidStateError');
+  }
+  const era = state.era;
+  const autoRotate = sceneKit.controls.autoRotate;
+  const controller = new AbortController();
+  const cancel = (): void => controller.abort();
+  const hide = (): void => { if (document.hidden) cancel(); };
+  const restore = (): void => {
+    if (!postcard || postcard.cancel !== cancel) return;
+    postcard = null;
+    state.era = era;
+    applyEra();
+    sceneKit.setView(view);
+    sceneKit.controls.autoRotate = autoRotate;
+  };
+  postcard = { path, start: performance.now(), cancel };
+  signal.addEventListener('abort', cancel);
+  controller.signal.addEventListener('abort', restore);
+  document.addEventListener('visibilitychange', hide);
+  try {
+    stepPostcard();
+    syncSection();
+    sceneKit.render();
+    overlayPaper(sceneKit.renderer);
+    const name = plateSlug(cityName(state.seed), state.seed);
+    await recordWebm(sceneKit.renderer.domElement, path.duration + 0.3, drawEraStamp,
+      name + '-postcard', controller.signal);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    controller.signal.removeEventListener('abort', restore);
+    document.removeEventListener('visibilitychange', hide);
+    restore();
+  }
 }
 
 /** L'année incrustée dans la vidéo, comme le tampon de la page. */
@@ -1475,6 +1529,7 @@ document.querySelectorAll<HTMLSpanElement>('#mv-labels span').forEach((sp) => {
 
 /** Ouvre une ville partagée sans recharger la page. */
 function openLink(query: string, reveal = false): void {
+  postcard?.cancel();
   leavePerspective();
   stopConstruction();
   const lang = state.lang;
@@ -1748,6 +1803,7 @@ function bindGUI(): void {
   };
   setupGUI(guiRoot, state, handlers);
   setupStudioHud(studioRoot, commandRoot, compareRoot, state, handlers, {
+    postcard: recordPostcard,
     posterPreview: () => previewPoster(capturePoster, state.lang),
     view: () => sceneKit.getView(),
     position: () => pathPosition,
@@ -1860,6 +1916,7 @@ function animate(): void {
   applyShellLook();
   stepStorm(dt);
   stepEraSweep(raw);
+  stepPostcard();
   stepEvents(dt);
   applyNeonLook();
   applyHourLife();

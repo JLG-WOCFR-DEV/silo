@@ -16,6 +16,8 @@ import { getQuery } from './host';
 import { importGeoJSON } from '../world/osmImport';
 import { IMMERSION_LABELS } from './drone';
 import type { ImmersiveView } from './drone';
+import { webmSupported } from './exportWebm';
+import { setupPostcardDialog } from './postcardDialog';
 
 type TabId = 'explore' | 'compose' | 'time' | 'camera' | 'draws';
 
@@ -37,6 +39,7 @@ interface StudioHudOptions {
   report(): string;
   capture(): string;
   posterPreview(): void;
+  postcard(path: CameraPath, signal: AbortSignal): Promise<void>;
   immersive(mode: ImmersiveView): boolean;
 }
 
@@ -144,6 +147,8 @@ export function setupStudioHud(
   const fr = lang === 'fr';
   const sectionName = fr ? 'Coupe 3D' : '3D section';
   const posterName = fr ? 'Atelier A3' : 'A3 print studio';
+  const postcardName = fr ? 'Carte postale vidéo' : 'Video postcard';
+  const openPostcard = setupPostcardDialog(lang, postcardName, options.postcard, signal);
   const immersiveLabels = IMMERSION_LABELS[lang];
   const immersiveViews: ImmersiveView[] = ['drone', 'train', 'barge'];
   const soundLabel = lang === 'fr' ? 'Audio 3D' : 'Spatial audio';
@@ -467,7 +472,19 @@ export function setupStudioHud(
       ${button(lang === 'fr' ? 'Tour cinéma' : 'Cinema tour', 'data-action="cinema"')}
     </div>`;
 
-  const renderDraws = (): string => `
+  const postcardHint = (): string => {
+    if (!webmSupported()) return fr
+      ? 'L’export WebM est indisponible sur cet appareil.'
+      : 'WebM export is unavailable on this device.';
+    if (decodeCameraPath(state.cameraPath).views.length < 2) return fr
+      ? 'Enregistrez au moins deux points dans Caméra → Parcours caméra.'
+      : 'Record at least two viewpoints in Camera → Camera path.';
+    return '';
+  };
+
+  const renderDraws = (): string => {
+    const hint = postcardHint();
+    return `
     <h2>${copy.variants}</h2>
     <div class="variant-row">
       <button type="button" data-variant="${Math.max(0, state.variant - 1)}" aria-label="${copy.previous}">←</button>
@@ -484,7 +501,10 @@ export function setupStudioHud(
       ${button(posterName, 'data-action="poster"')}
       ${button('PNG', 'data-action="png"')}${button('SVG', 'data-action="svg"')}
       ${button('GLB', 'data-action="glb"')}${button('STL', 'data-action="stl"')}
-    </div>`;
+      ${button(postcardName, `data-action="postcard" ${hint ? 'disabled aria-describedby="postcard-hint"' : ''}`)}
+    </div>
+    ${hint ? `<p class="studio-postcard-hint" id="postcard-hint">${hint}</p>` : ''}`;
+  };
 
   const panels: Record<TabId, () => string> = {
     explore: renderExplore, compose: renderCompose, time: renderTime, camera: renderCamera, draws: renderDraws
@@ -588,6 +608,12 @@ export function setupStudioHud(
       case 'derive': setVariant((state.variant + 1) % 1000); break;
       case 'compare': compare(); break;
       case 'poster': options.posterPreview(); break;
+      case 'postcard':
+        if (!postcardHint()) {
+          target.focus({ preventScroll: true });
+          void openPostcard(decodeCameraPath(state.cameraPath));
+        }
+        break;
       case 'png': h.savePNG(); break;
       case 'svg': void h.exportSvg(); break;
       case 'glb': void h.export3d('glb'); break;

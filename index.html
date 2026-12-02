@@ -633,18 +633,18 @@
       .camera-grid { grid-template-columns: repeat(3, 1fr); }
       #minimap-wrap { bottom: 76px; }
     }
-    #poster-preview {
+    #poster-preview, #postcard-dialog {
       margin: auto; width: min(820px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
       border: 0; border-radius: 12px;
       background: var(--paper); color: var(--ink); box-shadow: 0 20px 70px #0005;
     }
-    #poster-preview::backdrop { background: #101013b8; }
+    #poster-preview::backdrop, #postcard-dialog::backdrop { background: #101013b8; }
     #poster-preview .poster-toolbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px;
       border-bottom: 1px solid color-mix(in srgb, var(--ink) 24%, transparent);
     }
-    #poster-preview h2 { margin-right: auto; font: 600 16px/1.3 system-ui, sans-serif; }
-    #poster-preview button {
+    #poster-preview h2, #postcard-dialog h2 { margin-right: auto; font: 600 16px/1.3 system-ui, sans-serif; }
+    #poster-preview button, #postcard-dialog button {
       font: 600 13px/1.2 system-ui, sans-serif; min-height: 44px; padding: 0 10px; cursor: pointer;
       border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent); border-radius: 6px;
       color: var(--ink); background: transparent;
@@ -660,6 +660,10 @@
       display: block; width: auto; height: auto; max-width: 100%; max-height: max(215px, calc(100dvh - 150px));
       box-shadow: 0 8px 24px #0004;
     }
+    #postcard-dialog { width: min(360px, calc(100vw - 24px)); padding: 18px; }
+    #postcard-dialog [data-postcard-status] { display: block; margin: 8px 0 16px; font-size: 13px; line-height: 1.5; }
+    .studio-postcard-hint { margin-top: 8px; font-size: 12px; line-height: 1.4; }
+    .studio-segments [data-action="postcard"]:disabled { opacity: .55; cursor: default; }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
     }
@@ -736,6 +740,11 @@
     </div>
     <output data-poster-status role="status"></output>
     <div data-poster-sheet></div>
+  </dialog>
+  <dialog id="postcard-dialog" aria-labelledby="postcard-dialog-title" aria-describedby="postcard-dialog-status">
+    <h2 id="postcard-dialog-title"></h2>
+    <output id="postcard-dialog-status" data-postcard-status role="status"></output>
+    <button type="button" data-postcard-close autofocus></button>
   </dialog>
 
   <div id="fps">-- FPS</div>

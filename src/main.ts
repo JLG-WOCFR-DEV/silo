@@ -419,6 +419,9 @@ function stepEraSweep(raw: number): void {
   eraSweep.t += Math.min(raw, 2);
   const year = Math.round(eraSweepYear());
   if (year !== state.era) {
+    if (state.sound && chronicle.some(event => event.year > state.era && event.year <= year)) {
+      ambience.milestone();
+    }
     state.era = year;
     guiBridge.setEra(year, true);
   }
@@ -1174,13 +1177,14 @@ function setSculpt(on: boolean): void {
   renderSculptBar();
 }
 
-function commitEdits(encoded: string, reselectKey?: string): void {
-  if (encoded === state.edits) return;
+function commitEdits(encoded: string, reselectKey?: string): boolean {
+  if (encoded === state.edits) return false;
   state.edits = encoded;
   editHistory.push(encoded);
   pendingSelectKey = reselectKey ?? null;
   renderSculptBar();
   regenerate();
+  return true;
 }
 
 function undoEdits(): void {
@@ -1309,7 +1313,7 @@ function openBuildingCard(hit: Building): void {
       const cell = pickGridCell(worldRay, current.heights);
       if (!cell) return;
       const next = applyBrushEdit(decodeEdits(state.edits), activeTool, cell.ix, cell.iz, sculptUI.brushRadius);
-      commitEdits(encodeEdits(next));
+      if (commitEdits(encodeEdits(next)) && state.sound) ambience.sculptStroke();
       return;
     }
     const standing = state.era > 0 ? current.buildings.filter((b) => eraBuilt(b.year)) : current.buildings;

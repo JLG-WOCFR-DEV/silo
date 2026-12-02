@@ -123,13 +123,14 @@ La scène se dévoile en 1,5 s avec la pousse existante du terrain et des bâtim
 - **Tirages → Atelier A3** ouvre un aperçu de la planche avec vue, plan, coupe et légende. Le téléchargement PNG utilise cette même planche en 3508 × 4961 px.
 - La chronologie affiche le dernier jalon atteint, en français ou en anglais, dans le tampon de la ville et dans sa vidéo WebM. Elle utilise l’année du premier bâtiment et les dates des infrastructures présentes dans la ville générée.
 
+Quand le son est activé, un coup de sculpture qui modifie la ville produit un bref son de contact. Pendant la lecture de la chronologie, une note distincte signale le passage d’un jalon. Le déplacement manuel du curseur reste silencieux.
+
 ---
 
 ### Pistes à prototyper
 
 - **Carte postale vidéo**. Le parcours caméra et l’incrustation WebM sont déjà disponibles. Le prototype doit les piloter avec le même temps écoulé et restaurer l’année ainsi que le cadrage après le téléchargement ou l’annulation.
 - **Cartes réelles embarquées**. Le format compact déjà utilisé dans les liens peut contenir les extraits sans requête réseau. Chaque scène de galerie devra garder une attribution lisible à sa source.
-- **Retour sonore des outils**. Le moteur audio s’ouvre déjà sur un geste explicite. Les premiers sons peuvent accompagner la validation d’un coup de sculpture et le passage d’un jalon, deux événements moins fréquents que le déplacement continu d’un curseur.
 
 ---
 

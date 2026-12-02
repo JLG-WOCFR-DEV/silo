@@ -322,6 +322,34 @@ export class AmbientAudio {
     }
   }
 
+  sculptStroke(): void {
+    this.playCue(410, 180, 0.09);
+  }
+
+  milestone(): void {
+    this.playCue(520, 780, 0.22);
+  }
+
+  private playCue(fromHz: number, toHz: number, duration: number): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!this.enabled || !ctx || !master || ctx.state !== 'running') return;
+
+    const start = ctx.currentTime;
+    const tone = ctx.createOscillator();
+    tone.type = 'triangle';
+    tone.frequency.setValueAtTime(fromHz, start);
+    tone.frequency.exponentialRampToValueAtTime(toHz, start + duration * 0.72);
+    const envelope = ctx.createGain();
+    envelope.gain.setValueAtTime(0.0001, start);
+    envelope.gain.exponentialRampToValueAtTime(0.12, start + 0.006);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration - 0.005);
+    tone.connect(envelope).connect(master);
+    tone.onended = () => { tone.disconnect(); envelope.disconnect(); };
+    tone.start(start);
+    tone.stop(start + duration);
+  }
+
   thunder(): void {
     if (!this.ctx || !this.master || !this.enabled || this.ctx.state !== 'running') return;
     const ctx = this.ctx;

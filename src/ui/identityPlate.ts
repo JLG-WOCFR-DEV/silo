@@ -4,6 +4,7 @@ export interface IdentityPlate {
   brand: string;
   name: string;
   meta: string;
+  mapCredit?: string;
   seed: string;
   night: boolean;
 }
@@ -39,7 +40,7 @@ export function drawIdentityPlate(
   const s = Math.max(0.7, Math.min(w, h) / 900);
   const pad = 26 * s;
   const boxW = Math.min(w * 0.36, 480 * s);
-  const boxH = 112 * s;
+  const boxH = (plate.mapCredit ? 126 : 112) * s;
   const x = pad;
   const y = h - pad - boxH;
   const paper = plate.night ? '#141416' : '#eae8e4';
@@ -69,5 +70,6 @@ export function drawIdentityPlate(
   ctx.font = `500 ${Math.round(10 * s)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.fillText(plate.meta, tx, y + 60 * s);
   ctx.fillText(plate.seed, tx, y + 80 * s);
+  if (plate.mapCredit) ctx.fillText(plate.mapCredit, tx, y + 101 * s, boxW - 24 * s);
   ctx.restore();
 }

@@ -15,6 +15,7 @@ export interface PosterText {
   name: string;
   seed: string;
   meta: string;
+  mapCredit?: string;
   plan: string;
   section: string;
   legend: string;
@@ -138,6 +139,11 @@ export function drawPoster(
   ctx.fillRect(M, M, 26, 262);
   ctx.fillStyle = ink;
   text(txt.brand, M + 74, M + 46, 600, 46);
+  if (txt.mapCredit) {
+    ctx.textAlign = 'right';
+    text(txt.mapCredit, POSTER_W - M, M + 46, 500, 35, VIEW_W * 0.7);
+    ctx.textAlign = 'left';
+  }
   text(txt.name, M + 70, M + 186, 700, 152, VIEW_W - 80);
   text(`${txt.seed}   ·   ${txt.meta}`, M + 74, M + 258, 500, 46, VIEW_W - 80);
 

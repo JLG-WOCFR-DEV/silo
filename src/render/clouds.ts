@@ -29,6 +29,7 @@ uniform vec3 uRadii;
 uniform vec3 uDayCol;
 uniform vec3 uNightCol;
 uniform vec3 uLitCol;
+uniform float uSteps;
 
 float hash(vec3 p) {
   p = fract(p * 0.1031);
@@ -142,12 +143,14 @@ void main() {
   if (hit.y < 0.0 || hit.x > hit.y) discard;
   float t0 = max(hit.x, 0.0);
   float t1 = hit.y;
-  const int STEPS = 18;
-  float stepLen = (t1 - t0) / float(STEPS);
+  const int MAX_STEPS = 18;
+  float activeSteps = clamp(uSteps, 1.0, float(MAX_STEPS));
+  float stepLen = (t1 - t0) / activeSteps;
   vec3 p = ro + rd * (t0 + stepLen * 0.3);
   float T = 1.0;
   vec3 col = vec3(0.0);
-  for (int i = 0; i < STEPS; i++) {
+  for (int i = 0; i < MAX_STEPS; i++) {
+    if (float(i) >= activeSteps) break;
     vec3 q = (p - uCenter) / max(uRadii, vec3(0.001));
     if (length(q) < 1.08) {
       float dens = puffField(p, uTime) * uDensity * 0.42;
@@ -175,6 +178,7 @@ export class CloudField {
   private mat: THREE.ShaderMaterial;
   private enabled = true;
   private hidden = false;
+  private qualitySuppressed = false;
   private camFwd = new THREE.Vector3();
   private time = 0;
 
@@ -198,7 +202,8 @@ export class CloudField {
         uRadii: { value: new THREE.Vector3(26, 8.5, 26) },
         uDayCol: { value: new THREE.Color('#d2cec6') },
         uNightCol: { value: new THREE.Color('#3a455c') },
-        uLitCol: { value: new THREE.Color('#fff4dc') }
+        uLitCol: { value: new THREE.Color('#fff4dc') },
+        uSteps: { value: 18 }
       }
     });
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), this.mat);
@@ -219,8 +224,14 @@ export class CloudField {
     this.sync();
   }
 
+  setQualitySteps(steps: number): void {
+    this.qualitySuppressed = steps <= 0;
+    if (steps > 0) this.mat.uniforms.uSteps.value = Math.max(1, Math.min(18, Math.round(steps)));
+    this.sync();
+  }
+
   private sync(): void {
-    this.mesh.visible = this.enabled && !this.hidden;
+    this.mesh.visible = this.enabled && !this.hidden && !this.qualitySuppressed;
   }
 
   orient(cam: THREE.Camera): void {

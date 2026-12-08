@@ -8,7 +8,8 @@ import { selectSection, type GUIHandlers } from './controls';
 import { SECTION_MAX, SECTION_MIN } from '../types';
 import { mapLabel } from './identityPlate';
 import { t } from './i18n';
-import { SCENES } from './gallery';
+import { galleryMap, SCENES } from './gallery';
+import { MAP_CREDIT, MAP_CREDIT_URL } from './galleryMaps';
 import { applyIntentPatch, setupCommandPalette } from './commandPalette';
 import type { IntentResult, StudioCommand } from './commandPalette';
 import { decodeCameraPath, encodeCameraPath, syncUrl, type CameraPath, type CamView } from './url';
@@ -127,8 +128,50 @@ export const studioHudBridge = {
   }
 };
 
-function button(label: string, attrs = ''): string {
-  return `<button type="button" ${attrs}><span>${label}</span></button>`;
+/** Pictogrammes au trait (viewBox 20 × 20), hérités de la couleur du texte. */
+const ICONS = {
+  record: '<circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="2.5" fill="currentColor"/>',
+  replace: '<path d="M15.5 7.5A6 6 0 0 0 4.6 6.2M4.5 12.5a6 6 0 0 0 10.9 1.3"/><path d="M4.5 3v3.5H8M15.5 17v-3.5H12"/>',
+  play: '<path d="M6.5 4.5v11l9-5.5z" fill="currentColor"/>',
+  stop: '<rect x="5.5" y="5.5" width="9" height="9" rx="1" fill="currentColor"/>',
+  clear: '<path d="M4 5.5h12M8 5.5V3.5h4v2M5.5 5.5l.8 11h7.4l.8-11M8.5 8.5v5.5m3-5.5v5.5"/>',
+  flip: '<path d="M3 7h12l-3-3M17 13H5l3 3"/>',
+  walk: '<circle cx="11" cy="3.5" r="1.6"/><path d="m8 18 2.2-5.5L12.5 15v3M7 10l2-4h3l2.5 3.5H17M10.2 12.5 11 6"/>',
+  sculpt: '<path d="m3 17 6.5-6.5M12 3.5l4.5 4.5-6 6-4.5-4.5z"/>',
+  atlas: '<path d="M4 3.5h10.5a1.5 1.5 0 0 1 1.5 1.5v11.5H5.5A1.5 1.5 0 0 1 4 15zM4 15a1.5 1.5 0 0 1 1.5-1.5H16M8 7h5"/>',
+  upload: '<path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M3.5 13v3.5h13V13"/>',
+  remove: '<path d="M5 5l10 10M15 5 5 15"/>',
+  fit: '<path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4"/><rect x="7" y="7" width="6" height="6" rx="1"/>',
+  reset: '<path d="M4 10a6 6 0 1 0 1.8-4.3M4 3v3.5h3.5"/>',
+  cinema: '<rect x="2.5" y="5" width="11" height="10" rx="1.5"/><path d="m13.5 9 4-2.5v7l-4-2.5"/>',
+  sound: '<path d="M3.5 7.5h3L10 4.5v11l-3.5-3h-3z"/><path d="M13 7.5a3.5 3.5 0 0 1 0 5M15 5a7 7 0 0 1 0 10"/>',
+  day: '<circle cx="10" cy="10" r="3.5"/><path d="M10 2v2m0 12v2M2 10h2m12 0h2M4.3 4.3l1.4 1.4m8.6 8.6 1.4 1.4m0-11.4-1.4 1.4m-8.6 8.6-1.4 1.4"/>',
+  night: '<path d="M16 12.5A6.5 6.5 0 0 1 7.5 4a6.5 6.5 0 1 0 8.5 8.5z"/>',
+  cycle: '<path d="M10 3.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/><circle cx="10" cy="10" r="6.5"/>',
+  rain: '<path d="M6 11.5a3.5 3.5 0 0 1-.4-7 4.5 4.5 0 0 1 8.7 1A3 3 0 0 1 14 11.5z"/><path d="m7 14-1 2.5m4.5-2.5-1 2.5m4.5-2.5-1 2.5"/>',
+  new: '<path d="M10 4v12M4 10h12"/>',
+  derive: '<circle cx="5.5" cy="4.5" r="1.8"/><circle cx="5.5" cy="15.5" r="1.8"/><circle cx="14.5" cy="7.5" r="1.8"/><path d="M5.5 6.3v7.4M14.5 9.3c0 3-4 3-7.8 5"/>',
+  compare: '<rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M10 2.5v15"/><path d="M3 4h7v12H3z" fill="currentColor" fill-opacity=".25"/>',
+  plinth: '<path d="m10 3 7 3.5-7 3.5-7-3.5zM3 6.5V11l7 3.5 7-3.5V6.5M10 10v4.5"/>',
+  drone: '<circle cx="5" cy="5" r="2.5"/><circle cx="15" cy="5" r="2.5"/><circle cx="5" cy="15" r="2.5"/><circle cx="15" cy="15" r="2.5"/><path d="m7 7 6 6m0-6-6 6"/>',
+  train: '<rect x="5" y="2.5" width="10" height="11" rx="2"/><path d="M5 9h10M7.5 16 6 18m6.5-2 1.5 2"/><circle cx="7.5" cy="11.3" r=".6" fill="currentColor"/><circle cx="12.5" cy="11.3" r=".6" fill="currentColor"/>',
+  barge: '<path d="M2.5 12h15l-2 3.5h-11zM6 12V8.5h6V12M8 8.5V6"/>',
+  poster: '<rect x="4.5" y="2.5" width="11" height="15" rx="1"/><path d="M7 6h6M7 9h6M7 12h3"/>',
+  postcard: '<rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/><path d="m8.5 7.5 4 2.5-4 2.5z" fill="currentColor"/>'
+} as const;
+type IconId = keyof typeof ICONS;
+
+const svgIcon = (icon: IconId): string =>
+  `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">${ICONS[icon]}</svg>`;
+
+/** Bouton texte, précédé d'un pictogramme quand il aide à repérer l'action. */
+function button(label: string, attrs = '', icon?: IconId): string {
+  return `<button type="button" ${attrs}>${icon ? svgIcon(icon) : ''}<span>${label}</span></button>`;
+}
+
+/** Bouton pictogramme seul : le libellé reste le nom accessible et l'infobulle. */
+function iconButton(icon: IconId, label: string, attrs = '', badge = '', cls = ''): string {
+  return `<button type="button" class="icon-only${cls ? ` ${cls}` : ''}" aria-label="${label}" title="${label}" ${attrs}>${svgIcon(icon)}${badge ? `<small aria-hidden="true">${badge}</small>` : ''}</button>`;
 }
 
 export function setupStudioHud(
@@ -310,7 +353,7 @@ export function setupStudioHud(
     })),
     ...SCENES.map((scene) => ({
       id: `scene-${scene.id}`, label: mapLabel(t().scenes, scene.id), group: lang === 'fr' ? 'Scènes' : 'Scenes',
-      keywords: `scene scène ${scene.look} ${scene.topology ?? ''}`, run: () => h.sceneChanged(scene.id)
+      keywords: `scene scène ${scene.look} ${scene.topology ?? ''} ${scene.map ? 'real map carte réelle canal osm' : ''}`, run: () => h.sceneChanged(scene.id)
     })),
     ...VIEWS.map((view) => ({
       id: `view-${view}`, label: VIEW_LABELS[lang][view], group: copy.camera,
@@ -346,7 +389,12 @@ export function setupStudioHud(
     }
   });
 
-  const renderExplore = (): string => `
+  const sceneOption = (scene: (typeof SCENES)[number]): string =>
+    `<option value="${scene.id}">${mapLabel(t().scenes, scene.id)}</option>`;
+
+  const renderExplore = (): string => {
+    const map = galleryMap(state.map);
+    return `
     <h2>${copy.topology}</h2>
     <div class="studio-thumbs topology-thumbs">
       ${(Object.keys(TOPOLOGY_LABELS[lang]) as TopologyMode[]).map((value) => `
@@ -362,21 +410,25 @@ export function setupStudioHud(
     <label class="studio-field">${fr ? 'Scènes de la galerie' : 'Gallery scenes'}
       <select data-gallery>
         <option value="">${fr ? 'Choisir une scène…' : 'Choose a scene…'}</option>
-        ${SCENES.map(scene => `<option value="${scene.id}">${mapLabel(t().scenes, scene.id)}</option>`).join('')}
+        ${SCENES.filter(scene => !scene.map).map(sceneOption).join('')}
+        <optgroup label="${fr ? 'Cartes réelles' : 'Real maps'}">${SCENES.filter(scene => scene.map).map(sceneOption).join('')}</optgroup>
       </select>
     </label>
+    ${map ? `<p class="studio-map-credit">${map.name} · <a href="${MAP_CREDIT_URL}" target="_blank" rel="noopener noreferrer">${MAP_CREDIT}</a></p>` : ''}
     <h2>${lang === 'fr' ? 'Carte réelle' : 'Real map'}</h2>
     <div class="studio-actions">
-      ${button(lang === 'fr' ? 'Importer un GeoJSON' : 'Import GeoJSON', 'data-action="import-map"')}
+      ${button(lang === 'fr' ? 'Importer un GeoJSON' : 'Import GeoJSON', 'data-action="import-map"', 'upload')}
       <input type="file" hidden data-map-file accept=".geojson,.json,application/geo+json,application/json">
-      ${state.map ? button(lang === 'fr' ? 'Retirer la carte' : 'Remove map', 'data-action="remove-map"') : ''}
+      ${state.map ? button(lang === 'fr' ? 'Retirer la carte' : 'Remove map', 'data-action="remove-map"', 'remove') : ''}
     </div>
     <output data-map-status role="status"></output>
     <div class="studio-actions">
-      ${button(lang === 'fr' ? 'Marche' : 'Walk', 'data-action="walk"')}
-      ${button(lang === 'fr' ? 'Sculpter' : 'Sculpt', 'data-action="sculpt"')}
-      ${button(lang === 'fr' ? 'Atlas' : 'Atlas', 'data-action="atlas"')}
+      ${button(lang === 'fr' ? 'Marche' : 'Walk', 'data-action="walk"', 'walk')}
+      ${button(lang === 'fr' ? 'Sculpter' : 'Sculpt', 'data-action="sculpt"', 'sculpt')}
+      ${button('Atlas', 'data-action="atlas"', 'atlas')}
     </div>`;
+
+  };
 
   const renderCompose = (): string => `
     <h2>${sectionName}</h2>
@@ -393,7 +445,7 @@ export function setupStudioHud(
         <label for="studio-cut-offset">${fr ? 'Position du plan' : 'Plane position'} <output aria-hidden="true" data-cut-value>${state.sectionOffset}</output>
           <input id="studio-cut-offset" type="range" data-cut-offset min="${SECTION_MIN}" max="${SECTION_MAX}" step="0.1" value="${state.sectionOffset}">
         </label>
-        ${button(fr ? 'Inverser' : 'Reverse', `data-action="cut-flip" aria-pressed="${state.sectionFlip}"`)}
+        ${iconButton('flip', fr ? 'Inverser' : 'Reverse', `data-action="cut-flip" aria-pressed="${state.sectionFlip}"`)}
       </div>`}
     <h2>${copy.palette}</h2>
     <div class="studio-thumbs palette-thumbs">
@@ -415,22 +467,22 @@ export function setupStudioHud(
         </button>`).join('')}
     </div>
     <div class="studio-actions">
-      ${button(lang === 'fr' ? 'Socle maquette' : 'Model base', `data-action="plinth" aria-pressed="${state.plinth}"`)}
+      ${button(lang === 'fr' ? 'Socle maquette' : 'Model base', `data-action="plinth" aria-pressed="${state.plinth}"`, 'plinth')}
     </div>`;
 
   const renderTime = (): string => `
     <h2>${copy.sky}</h2>
     <div class="studio-segments">
-      ${button(lang === 'fr' ? 'Jour' : 'Day', `data-sky="day" aria-pressed="${state.sky === 'day'}"`)}
-      ${button(lang === 'fr' ? 'Nuit' : 'Night', `data-sky="night" aria-pressed="${state.sky === 'night'}"`)}
-      ${button(lang === 'fr' ? 'Cycle' : 'Cycle', `data-sky="cycle" aria-pressed="${state.sky === 'cycle'}"`)}
-      ${button(lang === 'fr' ? 'Pluie' : 'Rain', `data-action="rain" aria-pressed="${state.rain}"`)}
+      ${button(lang === 'fr' ? 'Jour' : 'Day', `data-sky="day" aria-pressed="${state.sky === 'day'}"`, 'day')}
+      ${button(lang === 'fr' ? 'Nuit' : 'Night', `data-sky="night" aria-pressed="${state.sky === 'night'}"`, 'night')}
+      ${button('Cycle', `data-sky="cycle" aria-pressed="${state.sky === 'cycle'}"`, 'cycle')}
+      ${button(lang === 'fr' ? 'Pluie' : 'Rain', `data-action="rain" aria-pressed="${state.rain}"`, 'rain')}
     </div>
     <h2>${copy.year}</h2>
-    <div class="studio-range">
+    <div class="studio-range studio-era">
       <button type="button" data-era="0" aria-pressed="${state.era === 0}">${copy.present}</button>
       <label><span>${state.era > 0 ? state.era : 2025}</span><input type="range" min="1850" max="2150" step="1" value="${state.era > 0 ? state.era : 2025}" /></label>
-      <button type="button" data-action="era-sweep">${copy.timeline}</button>
+      <button type="button" data-action="era-sweep">${svgIcon('play')}<span>${copy.timeline}</span></button>
     </div>
     <h2>${lang === 'fr' ? 'Événements' : 'City events'}</h2>
     <div class="studio-segments">
@@ -442,14 +494,18 @@ export function setupStudioHud(
     const path = decodeCameraPath(state.cameraPath);
     const active = options.playing();
     return `<h2 data-path-playback>${fr ? 'Parcours caméra' : 'Camera path'}</h2>
-      <div class="studio-segments">
-        ${[0,1,2].map(i => button(`${path.views[i] ? (fr ? 'Remplacer' : 'Replace') : (fr ? 'Enregistrer' : 'Record')} ${i+1}`,
-          `data-keyframe="${i}" ${active || i > path.views.length || !options.view() ? 'disabled' : ''}`)).join('')}
-      </div>
-      <div class="studio-actions">
-        <label>${fr ? 'Durée (s)' : 'Duration (s)'} <input type="number" data-duration min="2" max="120" value="${path.duration}" ${active ? 'disabled' : ''}></label>
-        ${button(active ? (fr ? 'Arrêter' : 'Stop') : (fr ? 'Lire' : 'Play'), `data-action="path-play" ${path.views.length < 2 || !options.view() ? 'disabled' : ''}`)}
-        ${button(fr ? 'Effacer' : 'Clear', 'data-action="path-clear"')}
+      <div class="studio-path-row">
+        <div class="studio-segments">
+          ${[0,1,2].map(i => iconButton(path.views[i] ? 'replace' : 'record',
+            `${path.views[i] ? (fr ? 'Remplacer' : 'Replace') : (fr ? 'Enregistrer' : 'Record')} ${i+1}`,
+            `data-keyframe="${i}" ${path.views[i] ? 'data-filled' : ''} ${active || i > path.views.length || !options.view() ? 'disabled' : ''}`, String(i + 1))).join('')}
+        </div>
+        <label class="studio-number">${fr ? 'Durée' : 'Duration'}
+          <input type="number" data-duration min="2" max="120" value="${path.duration}" ${active ? 'disabled' : ''}><span aria-hidden="true">s</span></label>
+        <div class="studio-segments">
+          ${iconButton(active ? 'stop' : 'play', active ? (fr ? 'Arrêter' : 'Stop') : (fr ? 'Lire' : 'Play'), `data-action="path-play" ${path.views.length < 2 || !options.view() ? 'disabled' : ''}`, '', 'primary')}
+          ${iconButton('clear', fr ? 'Effacer' : 'Clear', 'data-action="path-clear"')}
+        </div>
       </div>
       ${path.views.length > 1 ? `<label class="studio-range">Position <output data-path-time>${Math.min(options.position(), path.duration)} s</output>
         <input type="range" data-path-seek min="0" max="${path.duration}" step="0.1" value="${Math.min(options.position(), path.duration)}" ${active ? 'disabled' : ''}></label>` : ''}
@@ -463,13 +519,13 @@ export function setupStudioHud(
     </div>
     <h2>${lang === 'fr' ? 'Immersion' : 'Immersive views'}</h2>
     <div class="studio-segments">
-      ${immersiveViews.map((mode) => button(immersiveLabels[mode], `data-immersive="${mode}"`)).join('')}
-      ${button(soundLabel, `data-action="sound" aria-pressed="${state.sound}"`)}
+      ${immersiveViews.map((mode) => button(immersiveLabels[mode], `data-immersive="${mode}"`, mode)).join('')}
+      ${button(soundLabel, `data-action="sound" aria-pressed="${state.sound}"`, 'sound')}
     </div>
     <div class="studio-actions">
-      ${button(copy.fit, 'data-action="fit"')}
-      ${button(copy.reset, 'data-action="reset"')}
-      ${button(lang === 'fr' ? 'Tour cinéma' : 'Cinema tour', 'data-action="cinema"')}
+      ${button(copy.fit, 'data-action="fit"', 'fit')}
+      ${button(copy.reset, 'data-action="reset"', 'reset')}
+      ${button(lang === 'fr' ? 'Tour cinéma' : 'Cinema tour', 'data-action="cinema"', 'cinema')}
     </div>`;
 
   const postcardHint = (): string => {
@@ -492,16 +548,16 @@ export function setupStudioHud(
       <button type="button" data-variant="${(state.variant + 1) % 1000}" aria-label="${copy.next}">→</button>
     </div>
     <div class="studio-actions">
-      ${button(copy.newDraw, 'data-action="new"')}
-      ${button(copy.derive, 'data-action="derive"')}
-      ${button(copy.compare, 'data-action="compare" class="primary"')}
+      ${button(copy.newDraw, 'data-action="new"', 'new')}
+      ${button(copy.derive, 'data-action="derive"', 'derive')}
+      ${button(copy.compare, 'data-action="compare" class="primary"', 'compare')}
     </div>
     <h2>${copy.exports}</h2>
     <div class="studio-segments">
-      ${button(posterName, 'data-action="poster"')}
+      ${button(posterName, 'data-action="poster"', 'poster')}
       ${button('PNG', 'data-action="png"')}${button('SVG', 'data-action="svg"')}
       ${button('GLB', 'data-action="glb"')}${button('STL', 'data-action="stl"')}
-      ${button(postcardName, `data-action="postcard" ${hint ? 'disabled aria-describedby="postcard-hint"' : ''}`)}
+      ${button(postcardName, `data-action="postcard" ${hint ? 'disabled aria-describedby="postcard-hint"' : ''}`, 'postcard')}
     </div>
     ${hint ? `<p class="studio-postcard-hint" id="postcard-hint">${hint}</p>` : ''}`;
   };

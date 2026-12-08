@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
-test.use({ viewport: { width: 760, height: 540 } });
+test.use({
+  headless: true,
+  viewport: { width: 760, height: 540 },
+  ...(process.platform === 'darwin' ? {
+    channel: 'chrome',
+    launchOptions: { args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=metal'] }
+  } : {})
+});
 
 function city(page: Page) {
   return page.evaluate(() => {
@@ -45,4 +52,47 @@ test('large worker grids, local GeoJSON and shared map round trip', async ({ pag
   await drawn(page);
   expect(await city(page)).toEqual(imported);
   expect(errors).toEqual([]);
+});
+
+test('embedded real maps reopen offline with their source credit', async ({ page }) => {
+  test.setTimeout(180_000);
+  const external: string[] = [];
+  await page.route(/https?:\/\//, route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'localhost') return route.continue();
+    external.push(url.hostname);
+    return route.abort();
+  });
+  await page.goto('/?seed=GALLERY&debug&lang=fr&density=minimal&detail=minimal&rotation=stopped');
+  await drawn(page);
+
+  const explore = page.locator('[data-tab="explore"]');
+  await explore.click();
+  const gallery = page.locator('[data-gallery]');
+  const source = page.getByRole('link', { name: '© OpenStreetMap contributors' });
+  await gallery.selectOption('paris');
+  await drawn(page);
+  await expect(source).toBeVisible();
+  expect(await city(page)).toMatchObject({ gridSize: 88, generatedByWorker: true, mapRoads: 1279, mapWater: 1094 });
+  const paris = new URL(page.url()).searchParams.get('map');
+  expect(paris).toHaveLength(2582);
+
+  await gallery.selectOption('amsterdam');
+  await drawn(page);
+  const amsterdam = await city(page);
+  expect(amsterdam).toMatchObject({ gridSize: 88, generatedByWorker: true, mapRoads: 1506, mapWater: 956 });
+  expect(new URL(page.url()).searchParams.get('map')).not.toBe(paris);
+
+  await page.reload();
+  await drawn(page);
+  expect(await city(page)).toEqual(amsterdam);
+  await expect(source).toBeVisible();
+  await expect(source).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright');
+
+  await explore.click();
+  await page.locator('[data-action="remove-map"]').click();
+  await drawn(page);
+  await expect(source).toBeHidden();
+  expect(new URL(page.url()).searchParams.has('map')).toBe(false);
+  expect(external).toEqual([]);
 });

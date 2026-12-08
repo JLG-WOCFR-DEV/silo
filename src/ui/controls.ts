@@ -5,6 +5,7 @@ import type { AppState } from '../core/state';
 import { randomSeedString } from '../core/rng';
 import { PALETTES } from '../render/palettes';
 import type { ViewPreset } from '../render/sceneSetup';
+import { readSavedQualityMode, type QualityMode } from '../render/quality';
 import { webmSupported } from './exportWebm';
 import { t } from './i18n';
 import { normalizeSeed, parseShareInput } from './url';
@@ -33,6 +34,7 @@ export interface GUIHandlers {
   rainChanged(v: boolean): void;
   surfacesChanged(): void;
   fpsChanged(v: boolean): void;
+  qualityChanged(mode: QualityMode): void;
   surveillanceChanged(on: boolean): void;
   soundChanged(v: boolean): void;
   shellChanged(v: boolean): void;
@@ -576,6 +578,9 @@ export function setupGUI(root: HTMLElement, state: AppState, h: GUIHandlers): vo
     h.surveillanceChanged(on);
   });
 
+  viewF.add({ quality: readSavedQualityMode() }, 'quality', copy.qualityOpts)
+    .name(copy.quality)
+    .onChange((v: unknown) => h.qualityChanged(v as QualityMode));
   viewF.add(state, 'fps').name(copy.fps).onChange((v: unknown) => h.fpsChanged(Boolean(v)));
   viewF.add(state, 'sound').name(copy.sound).onChange((v: unknown) => h.soundChanged(Boolean(v)));
 

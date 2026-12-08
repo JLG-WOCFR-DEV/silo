@@ -72,6 +72,8 @@ export interface Copy {
   wetSurfaces: string;
   interiors: string;
   fps: string;
+  quality: string;
+  qualityOpts: Record<string, string>;
   sound: string;
   shell: string;
   viewPreset: string;
@@ -253,6 +255,8 @@ const EN: Copy = {
   wetSurfaces: 'WET SURFACES',
   interiors: 'GLASS INTERIORS',
   fps: 'FPS COUNTER',
+  quality: 'QUALITY',
+  qualityOpts: { Auto: 'auto', 'Very Low': 'very-low', Low: 'low', Standard: 'standard' },
   sound: 'AMBIENT SOUND',
   shell: 'SILO SHELL',
   viewPreset: 'VIEW PRESET',
@@ -334,7 +338,9 @@ const EN: Copy = {
     'HARBOR DUSK': 'dusk',
     'RADIAL CITADEL': 'citadel',
     'KOWLOON ARCOLOGY': 'arcology',
-    'VIADUCT ARCHIPELAGO': 'archipelago'
+    'VIADUCT ARCHIPELAGO': 'archipelago',
+    'Paris · Île de la Cité': 'paris',
+    'Amsterdam · Canal ring': 'amsterdam'
   },
   rotations: {
     'ALWAYS ROTATING': 'always',
@@ -522,6 +528,8 @@ const FR: Copy = {
   wetSurfaces: 'SURFACES MOUILLÉES',
   interiors: 'INTÉRIEURS VITRÉS',
   fps: 'COMPTEUR FPS',
+  quality: 'QUALITÉ',
+  qualityOpts: { Auto: 'auto', 'Très léger': 'very-low', Léger: 'low', Standard: 'standard' },
   sound: 'AMBIANCE SONORE',
   shell: 'COQUE SILO',
   viewPreset: 'VUE',
@@ -603,7 +611,9 @@ const FR: Copy = {
     'PORT CRÉPUSCULE': 'dusk',
     'CITADELLE RADIALE': 'citadel',
     'ARCOLOGIE KOWLOON': 'arcology',
-    'ARCHIPEL VIADUCS': 'archipelago'
+    'ARCHIPEL VIADUCS': 'archipelago',
+    'Paris · Île de la Cité': 'paris',
+    'Amsterdam · Ceinture de canaux': 'amsterdam'
   },
   rotations: {
     'TOUJOURS': 'always',

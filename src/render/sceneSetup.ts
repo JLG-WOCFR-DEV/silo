@@ -10,6 +10,15 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { OrbitSpeed, PrintMode, RotationMode } from '../types';
 import { PrintPass } from './printPass';
+import {
+  QUALITY_PROFILES,
+  collectHardwareHints,
+  detectHardwareQualityTier,
+  stepDownQualityTier,
+  type QualityMode,
+  type QualityProfile,
+  type QualityTier,
+} from './quality';
 import { t } from '../ui/i18n';
 import { MIN_CAMERA_ZOOM, type CamView } from '../ui/url';
 
@@ -101,6 +110,11 @@ export class SceneKit {
   onFollowEnd: (() => void) | null = null;
   /** Appelé quand la personne manipule la caméra. */
   onInteract: (() => void) | null = null;
+  /** Appelé quand le palier de qualité effectif change (auto ou manuel). */
+  onQualityChange: ((profile: QualityProfile) => void) | null = null;
+  private qualityMode: QualityMode = 'auto';
+  private resolvedTier: QualityTier = 'standard';
+  private qualityProfile: QualityProfile = QUALITY_PROFILES.standard;
   private quality = 1;
   private slowFor = 0;
   private flyT = 0;
@@ -203,19 +217,57 @@ export class SceneKit {
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(this.printPass);
     this.composer.addPass(new OutputPass());
+    this.applyQualityTier(detectHardwareQualityTier(collectHardwareHints(this.renderer.getContext())));
   }
 
-  /** AO de contact : off en encre (dessin plat). */
+  setQualityMode(mode: QualityMode): void {
+    this.qualityMode = mode;
+    this.slowFor = 0;
+    this.quality = 1;
+    const tier = mode === 'auto'
+      ? detectHardwareQualityTier(collectHardwareHints(this.renderer.getContext()))
+      : mode;
+    this.applyQualityTier(tier);
+  }
+
+  getQualityMode(): QualityMode {
+    return this.qualityMode;
+  }
+
+  getQualityProfile(): QualityProfile {
+    return this.qualityProfile;
+  }
+
+  private applyQualityTier(tier: QualityTier): void {
+    this.resolvedTier = tier;
+    this.qualityProfile = QUALITY_PROFILES[tier];
+    const p = this.qualityProfile;
+    this.renderer.shadowMap.enabled = p.shadows;
+    this.sun.castShadow = p.shadows;
+    if (p.shadows && (this.sun.shadow.mapSize.x !== p.shadowMapSize || this.sun.shadow.mapSize.y !== p.shadowMapSize)) {
+      this.sun.shadow.mapSize.set(p.shadowMapSize, p.shadowMapSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.aoPass.enabled = this.aoEnabled && p.ao;
+    this.bloomPass.strength = this.bloomAmount * p.bloomScale;
+    this.bloomPass.enabled = p.bloom && this.bloomAmount > 0.04;
+    this.sizeBuffer();
+    this.syncComposer();
+    this.onQualityChange?.(p);
+  }
+
+  /** AO de contact : off en encre (dessin plat) et sur les paliers légers. */
   setAo(on: boolean): void {
     this.aoEnabled = on;
-    this.aoPass.enabled = on;
+    this.aoPass.enabled = on && this.qualityProfile.ao;
   }
 
   /** 0 = pas de bloom ; le composer tourne dès qu'AO, bloom ou PRINT est actif. */
   setBloom(amount: number): void {
     this.bloomAmount = Math.max(0, amount);
-    this.bloomPass.strength = this.bloomAmount;
-    this.bloomPass.enabled = this.bloomAmount > 0.04;
+    this.bloomPass.strength = this.bloomAmount * this.qualityProfile.bloomScale;
+    this.bloomPass.enabled = this.qualityProfile.bloom && this.bloomAmount > 0.04;
   }
 
   /** Grade papier : un mode, ou off (passe désactivée, pas de coût). */
@@ -241,7 +293,7 @@ export class SceneKit {
   }
 
   get aoActive(): boolean {
-    return this.aoEnabled;
+    return this.aoEnabled && this.qualityProfile.ao;
   }
 
   get printActive(): boolean {
@@ -256,7 +308,9 @@ export class SceneKit {
     const r = this.renderer;
     const w = window.innerWidth;
     const h = window.innerHeight;
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2) * this.quality);
+    const dprCap = this.qualityProfile.dprCap;
+    const baseDpr = dprCap < 1 ? dprCap : Math.min(window.devicePixelRatio || 1, dprCap);
+    r.setPixelRatio(baseDpr * this.quality);
     r.setSize(w, h);
     const gl = r.getContext();
     for (let i = 0; i < 3; i++) {
@@ -267,13 +321,21 @@ export class SceneKit {
     }
   }
 
-  /** Baisse la résolution, par paliers, si l'image reste sous 24 FPS. */
+  /** Baisse le palier puis la résolution si l'image reste sous 24 FPS en mode Auto. */
   adapt(dt: number): void {
-    if (dt > 0.5) return; // onglet caché ou reconstruction : pas représentatif
+    if (this.qualityMode !== 'auto' || dt > 0.5) return; // onglet caché ou mode manuel
     this.slowFor = dt > 1 / 24 ? this.slowFor + dt : Math.max(0, this.slowFor - dt * 2);
-    if (this.slowFor < 2.5 || this.quality <= MIN_QUALITY) return;
+    if (this.slowFor < 2.5) return;
     this.slowFor = 0;
-    this.quality = Math.max(MIN_QUALITY, this.quality * 0.8);
+    const nextTier = stepDownQualityTier(this.resolvedTier);
+    if (nextTier) {
+      this.quality = 1;
+      this.applyQualityTier(nextTier);
+      return;
+    }
+    const minScale = Math.min(MIN_QUALITY, this.qualityProfile.minDynamicScale);
+    if (this.quality <= minScale) return;
+    this.quality = Math.max(minScale, this.quality * 0.8);
     this.sizeBuffer();
     this.syncComposer();
   }
@@ -653,9 +715,10 @@ export class SceneKit {
       this.renderer.setScissorTest(false);
       const cam = this.activeCamera;
       for (const cb of this.beforeView) cb(cam);
-      this.aoPass.enabled = this.aoEnabled && !this.walkCam && !this.renderer.localClippingEnabled;
+      this.aoPass.enabled = this.aoEnabled && this.qualityProfile.ao && !this.walkCam && !this.renderer.localClippingEnabled;
+      this.bloomPass.enabled = this.qualityProfile.bloom && this.bloomAmount > 0.04;
       this.printPass.setMiniature(this.miniatureActive, this.miniatureFocus);
-      if (this.aoPass.enabled || this.bloomAmount > 0.04 || this.printPass.enabled) {
+      if (this.aoPass.enabled || this.bloomPass.enabled || this.printPass.enabled) {
         this.renderPass.camera = cam;
         this.aoPass.camera = this.camera;
         this.composer.render();

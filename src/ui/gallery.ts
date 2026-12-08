@@ -2,6 +2,7 @@
 import type { AppState } from '../core/state';
 import type { LightingMode, LookId, TopologyMode } from '../types';
 import { applyLook } from './looks';
+import { GALLERY_MAPS, MAP_GRID_SIZE } from './galleryMaps';
 
 export interface SceneCard {
   id: string;
@@ -9,6 +10,7 @@ export interface SceneCard {
   look: LookId;
   lighting?: LightingMode;
   topology?: TopologyMode;
+  map?: (typeof GALLERY_MAPS)[keyof typeof GALLERY_MAPS];
 }
 
 export const SCENES: SceneCard[] = [
@@ -22,15 +24,17 @@ export const SCENES: SceneCard[] = [
   { id: 'dusk', seed: 'PONT42', look: 'industry' },
   { id: 'citadel', seed: 'RADIAL7', look: 'none', topology: 'radial' },
   { id: 'arcology', seed: 'KOWLOON', look: 'tyrell', topology: 'arcology' },
-  { id: 'archipelago', seed: 'PONTE99', look: 'none', topology: 'archipelago' }
+  { id: 'archipelago', seed: 'PONTE99', look: 'none', topology: 'archipelago' },
+  { id: 'paris', seed: 'PARIS', look: 'ink', map: GALLERY_MAPS.paris },
+  { id: 'amsterdam', seed: 'AMSTERDAM', look: 'ink', map: GALLERY_MAPS.amsterdam }
 ];
 
 export function applyScene(state: AppState, id: string): boolean {
   const card = SCENES.find((s) => s.id === id);
   if (!card) return false;
   state.seed = card.seed;
-  state.gridSize = 44;
-  state.map = '';
+  state.gridSize = card.map ? MAP_GRID_SIZE : 44;
+  state.map = card.map?.token ?? '';
   state.variant = 0;
   state.topology = card.topology ?? 'grid';
   state.edits = '';
@@ -43,4 +47,9 @@ export function applyScene(state: AppState, id: string): boolean {
   }
   if (card.id === 'basin' || card.id === 'dusk') state.terrain = 'basin';
   return true;
+}
+
+/** Reconnaît la source après partage, y compris si la graine ou la variante a changé. */
+export function galleryMap(token: string): SceneCard['map'] {
+  return token ? SCENES.find(scene => scene.map?.token === token)?.map : undefined;
 }

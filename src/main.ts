@@ -6,6 +6,7 @@ import { defaultState } from './core/state';
 import { createRng } from './core/rng';
 import { MaterialKit } from './render/palettes';
 import { SceneKit } from './render/sceneSetup';
+import { readSavedQualityMode, saveQualityMode } from './render/quality';
 import { SkyController } from './render/sky';
 import { NightSky } from './render/nightsky';
 import { Traffic } from './render/traffic';
@@ -66,7 +67,8 @@ import { recordWebm } from './ui/exportWebm';
 import { buildChronicle, chronicleCaption, type Milestone } from './ui/chronicle';
 import { browserLang, setActiveLang, t } from './ui/i18n';
 import { applyLook } from './ui/looks';
-import { applyScene } from './ui/gallery';
+import { applyScene, galleryMap } from './ui/gallery';
+import { MAP_CREDIT, MAP_CREDIT_URL, PRINT_MAP_CREDIT } from './ui/galleryMaps';
 import { paintMinimap, pickDistrict, worldFromMinimap } from './ui/minimap';
 import { cityName } from './world/placeNames';
 import { formatClock, mapLabel } from './ui/identityPlate';
@@ -141,6 +143,8 @@ const holo = new HoloField(sceneKit.scene, events.grid);
 holo.setEnabled(state.neon);
 const clouds = new CloudField(sceneKit.scene);
 clouds.setEnabled(state.clouds);
+sceneKit.onQualityChange = (profile) => clouds.setQualitySteps(profile.cloudSteps);
+sceneKit.setQualityMode(readSavedQualityMode());
 sceneKit.beforeView.push((cam) => clouds.orient(cam));
 const storm = new Storm();
 const ambience = new AmbientAudio();
@@ -157,6 +161,11 @@ const rainSkyFallback = new THREE.Color('#8293a6');
 const construction = new Construction();
 const plinth = makePlinth();
 sceneKit.scene.add(plinth);
+const mapCredit = document.getElementById('map-credit') as HTMLElement;
+const mapCreditName = mapCredit.querySelector('span') as HTMLSpanElement;
+const mapCreditLink = mapCredit.querySelector('a') as HTMLAnchorElement;
+mapCreditLink.href = MAP_CREDIT_URL;
+mapCreditLink.textContent = MAP_CREDIT;
 const cityPlate = document.getElementById('city-plate') as HTMLElement;
 const plateName = cityPlate.querySelector('h1') as HTMLElement;
 const plateMeta = cityPlate.querySelector('p') as HTMLElement;
@@ -491,6 +500,9 @@ function applyClockAndSeason(): void {
 }
 
 function refreshCityPlate(): void {
+  const name = galleryMap(state.map)?.name;
+  mapCredit.hidden = !name;
+  if (name && mapCreditName.textContent !== name) mapCreditName.textContent = name;
   document.body.classList.toggle('maquette', state.plinth);
   document.body.classList.toggle('map-open', mapOpen);
   cityPlate.hidden = !state.plinth;
@@ -502,7 +514,7 @@ function refreshCityPlate(): void {
     archipelago: fr ? 'Archipel' : 'Archipelago',
     arcology: fr ? 'Arcologie' : 'Arcology'
   };
-  plateName.textContent = cityName(state.seed).toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
+  plateName.textContent = name ?? cityName(state.seed).toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
   plateMeta.textContent = [
     topology[state.topology],
     state.variant ? `${state.seed} #${state.variant}` : state.seed,
@@ -1456,9 +1468,10 @@ function capturePoster(): PosterPrint {
       const standing = state.era > 0 ? { ...model, buildings: model.buildings.filter((b) => eraBuilt(b.year)) } : model;
       out = drawPoster(view, standing, {
         brand: copy.plateBrand,
-        name: cityName(state.seed),
+        name: galleryMap(state.map)?.name ?? cityName(state.seed),
         seed: state.variant > 0 ? `${state.seed} #${state.variant}` : state.seed,
         meta: cityMeta(),
+        mapCredit: galleryMap(state.map) ? PRINT_MAP_CREDIT : undefined,
         plan: copy.posterPlan,
         section: copy.posterSection,
         legend: copy.posterLegend,
@@ -1679,6 +1692,11 @@ function bindGUI(): void {
       if (!v) fpsEl.textContent = '-- FPS';
       syncUrl(state);
     },
+    qualityChanged: (mode) => {
+      saveQualityMode(mode);
+      sceneKit.setQualityMode(mode);
+      refreshFrame();
+    },
     surveillanceChanged: (on: boolean) => {
       if (on) leavePerspective();
       sceneKit.setSurveillance(on);
@@ -1786,8 +1804,9 @@ function bindGUI(): void {
         sceneKit.render();
       }, {
         brand: t().plateBrand,
-        name: cityName(state.seed),
+        name: galleryMap(state.map)?.name ?? cityName(state.seed),
         meta: cityMeta(),
+        mapCredit: galleryMap(state.map) ? PRINT_MAP_CREDIT : undefined,
         seed: state.seed,
         night: sky.nightMix > 0.5
       }),
@@ -1866,9 +1885,17 @@ reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) stop
 const EASE_C1 = 1.70158;
 const EASE_C3 = EASE_C1 + 1;
 
+let lastFrameMs = 0;
+
 /** Boucle rAF : caméra, ciel, trafic, effets, rendu. */
 function animate(): void {
   requestAnimationFrame(animate);
+  const maxFps = sceneKit.getQualityProfile().maxFps;
+  if (maxFps > 0 && !pathRun) {
+    const nowMs = performance.now();
+    if (nowMs - lastFrameMs < 1000 / maxFps - 1) return;
+    lastFrameMs = nowMs;
+  }
   clock.update();
   if (building) return;
   const raw = clock.getDelta();

@@ -121,6 +121,7 @@ La scène se dévoile en 1,5 s avec la pousse existante du terrain et des bâtim
 - **Composer → Coupe 3D** donne accès aux axes, au déplacement du plan et à l’inversion. Le réglage rejoint les liens de partage et reste accessible dans le pupitre Expert.
 - **Explorer → Scènes de la galerie** charge les compositions existantes. Les cinq onglets du dock ont chacun une icône distincte.
 - **Tirages → Atelier A3** ouvre un aperçu de la planche avec vue, plan, coupe et légende. Le téléchargement PNG utilise cette même planche en 3508 × 4961 px.
+- Les boutons des panneaux portent un pictogramme au trait. Les gestes évidents du parcours caméra (enregistrer ou remplacer les points 1 à 3, lire, arrêter, effacer) et l’inversion de la coupe sont des boutons-icônes, dont le libellé reste le nom accessible et l’infobulle. Les formats PNG, SVG, GLB et STL gardent leur seul nom. Le champ Durée et la ligne de chronologie s’alignent sur la hauteur des boutons. Les vignettes Citadelle, Arcologie et Archipel montrent une seule composition au lieu d’un motif répété.
 - La chronologie affiche le dernier jalon atteint, en français ou en anglais, dans le tampon de la ville et dans sa vidéo WebM. Elle utilise l’année du premier bâtiment et les dates des infrastructures présentes dans la ville générée.
 
 Quand le son est activé, un coup de sculpture qui modifie la ville produit un bref son de contact. Pendant la lecture de la chronologie, une note distincte signale le passage d’un jalon. Le déplacement manuel du curseur reste silencieux.
@@ -133,9 +134,18 @@ Dans **Caméra**, enregistrer au moins deux cadrages et choisir la durée du par
 
 Le parcours automatisé sur Mac filme quatre secondes dans Chrome. Il vérifie le mouvement de caméra, le changement d’année, l’absence de téléchargement après Échap et la production d’un fichier WebM après une prise complète. Dans les deux cas, il contrôle le cadrage, l’année et le lien partagé.
 
-### Pistes à prototyper
+### Cartes réelles embarquées
 
-- **Cartes réelles embarquées**. Le format compact déjà utilisé dans les liens peut contenir les extraits sans requête réseau. Chaque scène de galerie devra garder une attribution lisible à sa source.
+**Explorer → Scènes de la galerie → Cartes réelles** propose Paris, autour de l’île de la Cité, et Amsterdam, autour de la ceinture des canaux. Chaque extrait embarque une grille de 88 × 88 cellules avec l’eau, la voirie et les emprises bâties. SILO génère les volumes à partir de ces emprises. La grille simplifie les contours et ne conserve ni les hauteurs réelles ni les ponts qui se superposent à l’eau.
+
+Le lien partagé contient la grille dans le paramètre `map`. Une fois SILO chargé, l’ouverture des scènes et leur partage fonctionnent sans service de cartes distant. Le crédit apparaît dans la scène et dans les tirages PNG et A3.
+
+Les rasters de [galleryMaps.ts](src/ui/galleryMaps.ts) sont dérivés de données © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), sous licence [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Les extraits ont été téléchargés le 2 décembre 2026. Pour Paris, la géométrie de la Seine provient de la [relation 2191006](https://www.openstreetmap.org/relation/2191006). Les voies principales et locales, hors tunnels, les polygones d’eau et les emprises bâties simples ont été découpés aux limites des extraits, puis convertis avec l’importeur GeoJSON de SILO.
+
+- [Extrait de Paris](https://api.openstreetmap.org/api/0.6/map?bbox=2.3408,48.8517,2.3553,48.8586)
+- [Extrait d’Amsterdam](https://api.openstreetmap.org/api/0.6/map?bbox=4.8845,52.3640,4.8990,52.3710)
+
+Sur le Mac, le parcours Chrome sans interface a chargé les deux scènes en bloquant les requêtes externes. Il a retrouvé la grille et son crédit après rechargement du lien, puis vérifié le retrait de la carte. Les parcours d’import GeoJSON et de tirage A3 passent également.
 
 ---
 
